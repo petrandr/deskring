@@ -3,6 +3,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import date
 
 from gi.repository import Gio, GLib
@@ -13,6 +14,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 from fake_phone import FakePhone  # noqa: E402
 from phonedesk.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
                                 HistoryEntry, contacts_from, history_from)
+from phonedesk import pipewire  # noqa: E402
 from phonedesk.passcode import Passcode  # noqa: E402
 from phonedesk.pipewire import Device, read  # noqa: E402
 from phonedesk.sound import is_silent  # noqa: E402
@@ -102,6 +104,23 @@ class ContactsTest(unittest.TestCase):
         self.assertEqual(clean_number("+357 (99) 12-34 56"), "+35799123456")
         self.assertEqual(clean_number("99+1"), "991")
         self.assertEqual(clean_number("hello"), "")
+
+
+class MicrophoneRuleTest(unittest.TestCase):
+    def test_written_once_for_the_built_in_microphone(self):
+        def node(i, name):
+            return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
+                "node.name": name, "media.class": "Audio/Source"}}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch(
+                "phonedesk.pipewire.dump", return_value=[]) as dump:
+            self.assertEqual(pipewire.set_up_microphone(folder), "")
+            self.assertEqual(os.listdir(folder), [])  # try again next time
+            dump.return_value = [node(1, "bluez_input.x"), node(2, "alsa_input.pci")]
+            self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
+            path = os.path.join(folder, "wireplumber/wireplumber.conf.d/51-phonedesk.conf")
+            with open(path) as f:
+                self.assertIn('target.object = "alsa_input.pci"', f.read())
+            self.assertEqual(pipewire.set_up_microphone(folder), "")
 
 
 class PasscodeTest(unittest.TestCase):

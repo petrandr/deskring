@@ -4,8 +4,19 @@ Answer, reject and make your Android phone's calls from Ubuntu, using the
 computer's microphone and speakers. Nothing to install on the phone: it uses
 Bluetooth hands-free, as a car kit does.
 
-    ./install.sh            # add to the app grid (--remove to undo)
-    ./phonedesk.sh          # or run it directly
+## Install
+
+Download the .deb from the repository's Releases page, then:
+
+    sudo apt install ./phonedesk_VERSION_all.deb
+
+Install a newer .deb the same way to update; `sudo apt remove phonedesk` removes it.
+Log out and back in once after the first start, so calls use the built-in microphone.
+
+To run from the source instead, use `./phonedesk.sh`, or `./install.sh` to add that copy
+to the app grid. It takes precedence over the package: `./install.sh --remove` undoes it.
+
+## Use
 
 1. Pair the phone in Settings > Bluetooth, and allow contacts and call history
    when the phone asks.
@@ -39,7 +50,7 @@ Quit PhoneDesk and delete ~/.config/phonedesk/passcode.json.
 
 The call window has a Speaker and a Microphone choice. They can be changed during a
 call and are remembered on each computer. "Automatic" is the system's speaker and, set
-up for WirePlumber by `install.sh`, the built-in microphone. Some Bluetooth adapters
+up for WirePlumber on first start, the built-in microphone. Some Bluetooth adapters
 cannot carry the phone and a Bluetooth headset together, and the call breaks up.
 
 ## Tests
@@ -47,3 +58,12 @@ cannot carry the phone and a Bluetooth headset together, and the call breaks up.
     tests/run.sh
 
 `tests/fake_phone.py` simulates a phone on a private bus.
+
+## Release
+
+GitHub tests every push to main. Pushing a version tag also builds the package and
+publishes it as a release:
+
+    git tag v1.0.1 && git push origin v1.0.1
+
+`packaging/build-deb.sh 1.0.1` builds the same package here, in dist/.

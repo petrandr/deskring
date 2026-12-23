@@ -1,9 +1,21 @@
 """Speakers, microphones and the phone's audio streams, from PipeWire's object list.
-`python3 -m phonedesk.pipewire` prints the built-in microphone, for install.sh."""
+`python3 -m phonedesk.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
 from collections import Counter
 from dataclasses import dataclass, field
 import json
+import os
 import subprocess
+import sys
+
+MICROPHONE_RULE = """monitor.bluez.rules = [
+  {
+    matches = [
+      { api.bluez5.profile = "headset-audio-gateway", factory.name = "api.bluez5.sco.sink" }
+    ]
+    actions = { update-props = { target.object = %s } }
+  }
+]
+"""
 
 
 @dataclass(frozen=True)
@@ -69,5 +81,23 @@ def route(stream, device_name):
         return False
 
 
+def set_up_microphone(config_dir):
+    """Has calls use the built-in microphone, from the next login on. Returns its name
+    if this was just set up, or "" if it already was or there is no such microphone.
+
+    Taking the microphone of a Bluetooth headset would need a second voice link next to
+    the phone's, which one adapter may not carry: on Intel's 8087:0a2b both went silent
+    ("corrupted SCO packet" in the kernel log)."""
+    path = os.path.join(config_dir, "wireplumber", "wireplumber.conf.d", "51-phonedesk.conf")
+    if os.path.exists(path):
+        return ""
+    name = next((d.name for d in read(dump()).microphones if not d.bluetooth), "")
+    if name:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(MICROPHONE_RULE % json.dumps(name))
+    return name
+
+
 if __name__ == "__main__":
-    print(next((d.name for d in read(dump()).microphones if not d.bluetooth), ""))
+    print(set_up_microphone(sys.argv[1]))

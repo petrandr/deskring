@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PhoneDesk
+Comment=Take and make phone calls from the desktop
+Exec=phonedesk %u
+Icon=local.phonedesk.PhoneDesk
+Categories=Network;Telephony;
+MimeType=x-scheme-handler/tel;
+StartupWMClass=local.phonedesk.PhoneDesk

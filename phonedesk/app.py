@@ -114,6 +114,8 @@ class App(Adw.Application):
             self.window.set_locked(True)
         self.passcode_changed()
         self._show_status()
+        if not self.testing and pipewire.set_up_microphone(GLib.get_user_config_dir()):
+            self.tell("Log out and back in once, so that calls use the built-in microphone")
 
     def do_command_line(self, command_line):
         args = command_line.get_arguments()[1:]

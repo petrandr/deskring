@@ -151,6 +151,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.side_rows[row.name] = row
         self.side.connect("row-selected", lambda _l, row: row and
                           self.stack.set_visible_child_name(row.name))
+        # A click, unlike the arrow keys, leaves the sidebar for the page.
+        self.side.connect("row-activated", lambda *_: self._focus_page())
 
         self.phone_name = Gtk.Label(xalign=0, ellipsize=3, css_classes=["heading"])
         lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
@@ -194,8 +196,16 @@ class MainWindow(Adw.ApplicationWindow):
         name = self.stack.get_visible_child_name()
         self.page_title.set_title(self.stack.get_page(self.stack.get_visible_child()).get_title())
         self.side.select_row(self.side_rows[name])
-        if name == "keypad":
-            self.entry.grab_focus()
+        if not self.side.get_focus_child():  # arrow keys are moving through the sidebar
+            self._focus_page()
+
+    def _focus_page(self):
+        def focus():
+            if self.stack.get_visible_child_name() == "keypad" and not self.app.locked:
+                self.entry.grab_focus_without_selecting()
+                self.entry.set_position(-1)
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(focus)  # after the clicked row or tab has taken the focus
 
     def set_locked(self, locked):
         if locked:
@@ -405,7 +415,7 @@ class MainWindow(Adw.ApplicationWindow):
     def show_number(self, number):
         self.stack.set_visible_child_name("keypad")
         self.entry.set_text(number)
-        self.entry.set_position(-1)
+        self._focus_page()
 
     def show_book(self, book):
         self.contacts.splice(0, self.contacts.get_n_items(), contact_items(book))
