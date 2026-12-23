@@ -1,0 +1,90 @@
+/* PhoneDesk's own look, on top of libadwaita. */
+:root {
+  --accent-bg-color: #1a7f54;
+  --accent-fg-color: #ffffff;
+  --accent-color: #176f49;
+  --call-green: #1f9d63;
+  --call-red: #d5303e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --accent-color: #62d6a0; }
+}
+
+/* Sidebar */
+.side-row { min-height: 40px; padding: 0 12px; border-radius: 10px; margin: 2px 8px; }
+.side-row:selected { background: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+  color: var(--accent-color); font-weight: 600; }
+.count { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 99px;
+  min-width: 12px; padding: 1px 6px; font-size: 0.8em; font-weight: 700; }
+.phone-card { background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 14px; padding: 12px; margin: 10px; }
+.dot { min-width: 8px; min-height: 8px; border-radius: 99px;
+  background: color-mix(in srgb, currentColor 35%, transparent); }
+.dot.on { background: #2dbd78; }
+
+/* Lists */
+.people { background: transparent; }
+.people > row { border-radius: 12px; padding: 4px 10px; margin: 1px 12px; }
+.people > row:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.people > header { padding: 14px 24px 4px 24px; font-size: 0.85em; font-weight: 700;
+  color: color-mix(in srgb, currentColor 60%, transparent); }
+.row-call { color: var(--accent-color); opacity: 0.55; transition: opacity 120ms; }
+row:hover .row-call, .row-call:focus-visible { opacity: 1; }
+row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent); }
+.missed { color: var(--error-color); }
+
+/* Keypad */
+.number { font-size: 26px; font-weight: 500; min-height: 52px; background: transparent;
+  box-shadow: none; outline: none; }
+.number > text > placeholder { font-size: 18px; font-weight: 400; }
+.key { min-width: 68px; min-height: 68px; padding: 0; border-radius: 99px; }
+.key .digit { font-size: 24px; font-weight: 500; }
+.key .letters { font-size: 9px; font-weight: 700; letter-spacing: 1.5px; opacity: 0.55; }
+.suggestion { border-radius: 99px; padding: 2px 14px; color: var(--accent-color); }
+.answer, .hang-up { color: white; border-radius: 99px; }
+.answer { background: var(--call-green); }
+.answer:hover { background: color-mix(in srgb, var(--call-green) 86%, white); }
+.hang-up { background: var(--call-red); }
+.hang-up:hover { background: color-mix(in srgb, var(--call-red) 86%, white); }
+.answer:active, .hang-up:active { filter: brightness(0.88); }
+.answer:disabled { opacity: 0.4; }
+.dial { padding: 0; min-width: 68px; min-height: 68px; -gtk-icon-size: 24px; }
+
+/* Notifications */
+.notice { border-radius: 14px; padding: 14px; }
+.notices { background: transparent; }
+.notices > row { padding: 0; margin: 0 16px 10px 16px; background: transparent; }
+
+/* Call window: always dark, whatever the desktop's style */
+.call-window { color: #f2f7f4;
+  background: radial-gradient(circle at 50% 22%, #24634a 0%, #143a2b 45%, #0b1f18 100%); }
+.call-window headerbar { background: transparent; box-shadow: none; color: inherit; }
+.call-window .soft { color: rgba(255, 255, 255, 0.72); }
+.call-window .name { font-size: 26px; font-weight: 700; }
+.call-window .status { font-size: 15px; font-weight: 500; }
+.halo { border-radius: 9999px; }
+.halo.ringing { animation: halo 1.6s ease-out infinite; }
+@keyframes halo {
+  from { box-shadow: 0 0 0 0 rgba(98, 214, 160, 0.55); }
+  to { box-shadow: 0 0 0 26px rgba(98, 214, 160, 0); }
+}
+.control { min-width: 58px; min-height: 58px; padding: 0; border-radius: 99px; color: white;
+  background: rgba(255, 255, 255, 0.13); -gtk-icon-size: 20px; }
+.control:hover { background: rgba(255, 255, 255, 0.21); }
+.control:checked { background: #f2f7f4; color: #143a2b; }
+.big { padding: 0; min-width: 68px; min-height: 68px; -gtk-icon-size: 26px; }
+.device > button { background: rgba(255, 255, 255, 0.1); color: #f2f7f4; border-radius: 99px;
+  padding: 4px 14px; font-weight: 500; }
+.device > button:hover { background: rgba(255, 255, 255, 0.18); }
+.device popover { color: var(--popover-fg-color); }
+.device popover button { font-weight: 400; }
+.call-window .key { background: rgba(255, 255, 255, 0.11); color: white; min-width: 58px;
+  min-height: 58px; }
+.call-window .key:hover { background: rgba(255, 255, 255, 0.2); }
+.other-call { background: rgba(255, 255, 255, 0.09); border-radius: 16px; padding: 12px; }
+.other-call .control, .other-call .hang-up { min-width: 38px; min-height: 38px; padding: 0;
+  -gtk-icon-size: 16px; }
+
+/* Lock screen */
+.lock-title { font-size: 24px; font-weight: 700; }
+.passcode { min-height: 44px; border-radius: 12px; font-size: 16px; }

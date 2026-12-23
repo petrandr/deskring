@@ -1,0 +1,256 @@
+"""The small window shown while the phone is ringing or in a call."""
+from gi.repository import Adw, GLib, Gtk
+
+from .tracker import OUTGOING
+
+STATES = {"incoming": "Incoming call", "waiting": "Another call is waiting",
+          "dialing": "Calling…", "alerting": "Ringing…", "held": "On hold"}
+KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
+        ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"), ("*", ""), ("0", "+"), ("#", ""))
+
+
+def keypad(on_key, spacing=12):
+    grid = Gtk.Grid(row_spacing=spacing - 2, column_spacing=spacing + 6,
+                    halign=Gtk.Align.CENTER)
+    for i, (key, letters) in enumerate(KEYS):
+        face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        face.append(Gtk.Label(label=key, css_classes=["digit"]))
+        if letters:
+            face.append(Gtk.Label(label=letters, css_classes=["letters"]))
+        button = Gtk.Button(child=face, css_classes=["key"])
+        button.update_property([Gtk.AccessibleProperty.LABEL], [key])
+        button.connect("clicked", lambda _b, k=key: on_key(k))
+        grid.attach(button, i % 3, i // 3, 1, 1)
+    return grid
+
+
+def control(icon, label, on_click, css=("control",), toggled=None):
+    """A round button with its name below. toggled: its state, if it has one."""
+    kind = Gtk.Button if toggled is None else Gtk.ToggleButton
+    button = kind(icon_name=icon, halign=Gtk.Align.CENTER, css_classes=list(css))
+    button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+    if toggled:
+        button.set_active(True)
+    button.connect("clicked", lambda *_: on_click())
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, width_request=84)
+    box.append(button)
+    box.append(Gtk.Label(label=label, css_classes=["caption"]))
+    return box
+
+
+class DevicePicker(Gtk.MenuButton):
+    """Chooses a speaker or microphone. The first entry leaves it to the system."""
+    def __init__(self, app, kind, icon):
+        super().__init__(css_classes=["device"], direction=Gtk.ArrowType.UP,
+                         tooltip_text=kind.capitalize())
+        self.app, self.kind = app, kind
+        self._state = None
+        face = Gtk.Box(spacing=8)
+        face.append(Gtk.Image(icon_name=icon))
+        self.name = Gtk.Label(label="Automatic", ellipsize=3, max_width_chars=13)
+        face.append(self.name)
+        self.set_child(face)
+        self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.set_popover(Gtk.Popover(child=self.options, css_classes=["menu"]))
+
+    def show_devices(self, devices):
+        names = [d.name for d in devices]
+        wanted = self.app.config[self.kind]
+        wanted = wanted if wanted in names else ""
+        if (devices, wanted) == self._state:
+            return
+        self._state = (devices, wanted)
+        while child := self.options.get_first_child():
+            self.options.remove(child)
+        self.options.append(Gtk.Label(label=self.kind.capitalize(), xalign=0, margin_start=12,
+                                      margin_top=6, margin_bottom=6, css_classes=["heading"]))
+        for name, label, bluetooth in [("", "Automatic", False)] + [
+                (d.name, d.label, d.bluetooth) for d in devices]:
+            row = Gtk.Box(spacing=12)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+            text.append(Gtk.Label(label=label, xalign=0))
+            if bluetooth:
+                text.append(Gtk.Label(label="If the call breaks up, choose another", xalign=0,
+                                      css_classes=["caption", "dim-label"]))
+            row.append(text)
+            row.append(Gtk.Image(icon_name="object-select-symbolic",
+                                 opacity=1 if name == wanted else 0))
+            button = Gtk.Button(child=row, css_classes=["flat"])
+            button.connect("clicked", lambda _b, n=name: self._choose(n))
+            self.options.append(button)
+            if name == wanted:
+                self.name.set_label(label)
+
+    def _choose(self, name):
+        self.popdown()
+        self.app.choose_device(self.kind, name)
+        if self._state:
+            self.show_devices(self._state[0])
+
+
+class CallWindow(Adw.Window):
+    def __init__(self, app):
+        super().__init__(application=app, title="Phone call", default_width=360,
+                         resizable=False, hide_on_close=True)
+        self.add_css_class("call-window")
+        self.app = app
+        self._shown = None  # each call and its name, to rebuild only on change
+        self._timers = []
+        self._keys_open = False
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
+                           margin_start=24, margin_end=24, vexpand=True)
+        self.speaker = DevicePicker(app, "speaker", "audio-volume-high-symbolic")
+        self.microphone = DevicePicker(app, "microphone", "audio-input-microphone-symbolic")
+        devices = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=26, margin_bottom=22,
+                          margin_start=16, margin_end=16)
+        devices.append(self.speaker)
+        devices.append(self.microphone)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.box)
+        content.append(devices)
+        view = Adw.ToolbarView(content=content)
+        view.add_top_bar(Adw.HeaderBar(show_title=False))
+        self.set_content(view)
+        GLib.timeout_add_seconds(1, self._tick)
+
+    def show_devices(self, audio):
+        self.speaker.show_devices(audio.speakers)
+        self.microphone.show_devices(audio.microphones)
+        # Moving to another microphone would briefly let a muted voice through.
+        self.microphone.set_sensitive(not self.app.sound.muted)
+
+    def show_calls(self, calls):
+        # The ringing call first: it is the one that needs a decision.
+        calls = sorted(calls, key=lambda c: (not c.ringing, c.state == "held"))
+        shown = [(c, self.app.display_name(c)) for c in calls]
+        if shown == self._shown:
+            return
+        self._shown = shown
+        self._draw()
+        if not calls:
+            self._keys_open = False
+            self.set_visible(False)
+
+    def _draw(self):
+        self._timers = []
+        while child := self.box.get_first_child():
+            self.box.remove(child)
+        for i, (call, name) in enumerate(self._shown):
+            self.box.append(self._other_call(call, name) if i else self._main_call(call, name))
+        self._tick()
+
+    def _status(self, call, *css):
+        label = Gtk.Label(css_classes=["numeric", *css])
+        self._timers.append((label, call))
+        return label
+
+    def _main_call(self, call, name):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        keys = self._keys_open and call.state == "active"
+        if not keys:
+            halo = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, margin_bottom=20,
+                           css_classes=["halo", *(["ringing"] if call.ringing else [])])
+            halo.append(Adw.Avatar(size=112, text=name, show_initials=name != call.number))
+            box.append(halo)
+        box.append(Gtk.Label(label=name, wrap=True, justify=Gtk.Justification.CENTER, lines=2,
+                             ellipsize=3, css_classes=["name"]))
+        if call.number and name != call.number and not keys:
+            box.append(Gtk.Label(label=call.number, selectable=True, can_focus=False,
+                                 css_classes=["soft", "numeric"]))
+        box.append(self._status(call, "status", "soft"))
+        if keys:
+            pad = keypad(lambda key: self.app.telephony.send_tone(call, key))
+            pad.set_margin_top(12)
+            box.append(pad)
+        for row in self._controls(call):
+            row.set_halign(Gtk.Align.CENTER)
+            row.set_margin_top(22)
+            box.append(row)
+        return box
+
+    def _controls(self, call):
+        app = self.app
+        row = Gtk.Box(spacing=12)
+        if call.ringing:
+            row.set_spacing(56)
+            row.append(control("call-stop-symbolic", "Reject", lambda: app.reject(call),
+                               ("hang-up", "big")))
+            row.append(control(
+                "call-start-symbolic",
+                "Hold and answer" if call.state == "waiting" else "Answer",
+                lambda: app.telephony.answer(call), ("answer", "big")))
+            if call.state != "incoming":
+                return [row]
+            silence = Gtk.Button(label="Silence ringing", css_classes=["flat", "soft"])
+            silence.connect("clicked", lambda *_: app.sound.stop())
+            return [row, silence]
+        if call.state == "active":
+            row.append(self._mute())
+
+            def toggle_keys():
+                self._keys_open = not self._keys_open
+                self._draw()
+            row.append(control("input-dialpad-symbolic", "Keypad", toggle_keys,
+                               toggled=self._keys_open))
+        if self._may_swap(call):
+            row.append(self._hold(call))
+        end = control("call-stop-symbolic", "Hang up", lambda: app.telephony.hang_up(call),
+                      ("hang-up", "big"))
+        return [row, end] if row.get_first_child() else [end]
+
+    def _may_swap(self, call):
+        # With a call waiting, the phone's swap command would answer that one.
+        return call.state not in OUTGOING and not any(
+            c.state == "waiting" for c, _n in self._shown)
+
+    def _hold(self, call):
+        held = call.state == "held"
+        return control(f"media-playback-{'start' if held else 'pause'}-symbolic",
+                       "Resume" if held else "Hold", lambda: self.app.telephony.swap(call))
+
+    def _mute(self):
+        muted = self.app.sound.muted
+
+        def toggle():
+            if not self.app.sound.set_muted(not muted):
+                self.app.tell("Could not change the microphone: the other person "
+                              "may still hear you")
+            self.microphone.set_sensitive(not self.app.sound.muted)
+            self._draw()
+        return control(f"microphone-{'disabled' if muted else 'sensitivity-high'}-symbolic",
+                       "Unmute" if muted else "Mute", toggle, toggled=muted)
+
+    def _other_call(self, call, name):
+        app = self.app
+        box = Gtk.Box(spacing=12, css_classes=["other-call"])
+        box.append(Adw.Avatar(size=40, text=name, show_initials=name != call.number))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        text.append(Gtk.Label(label=name, xalign=0, ellipsize=3, css_classes=["heading"]))
+        status = self._status(call, "caption", "soft")
+        status.set_xalign(0)
+        text.append(status)
+        box.append(text)
+
+        def small(icon, label, run, css):
+            button = Gtk.Button(icon_name=icon, tooltip_text=label, valign=Gtk.Align.CENTER,
+                                css_classes=[css])
+            button.connect("clicked", lambda *_: run())
+            box.append(button)
+        # Beside an active call the phone's swap already happens from the main one.
+        if call.state == "held" and self._may_swap(call):
+            small("media-playback-start-symbolic", "Resume", lambda: app.telephony.swap(call),
+                  "control")
+        small("call-stop-symbolic", "Hang up", lambda: app.telephony.hang_up(call), "hang-up")
+        return box
+
+    def _tick(self):
+        for label, call in self._timers:
+            seconds = self.app.tracker.duration(call.path)
+            if call.state == "active" and seconds is not None:
+                hours, rest = divmod(seconds, 3600)
+                clock = f"{rest // 60:02}:{rest % 60:02}"
+                label.set_label(f"{hours}:{clock}" if hours else clock)
+            else:
+                label.set_label(STATES.get(call.state, ""))
+        return GLib.SOURCE_CONTINUE
