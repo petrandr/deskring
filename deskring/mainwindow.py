@@ -168,6 +168,7 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append("Connection", "app.connection")
         menu.append("Preferences", "app.preferences")
         support = Gio.Menu()
+        support.append("Save problem report…", "app.report")
         support.append("Support Deskring", "app.support")
         menu.append_section(None, support)
         end = Gio.Menu()

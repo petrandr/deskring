@@ -77,6 +77,7 @@ They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second 
 | `deskring/contacts.py`, `messages.py` | Contacts, call history and SMS over Bluetooth (obexd) |
 | `deskring/link.py` | Notifications: KDE Connect's protocol |
 | `deskring/pipewire.py`, `echo.py`, `recording.py`, `headphones.py` | Sound during calls |
+| `deskring/report.py`, `reportwindow.py` | The problem report |
 | `deskring/tray.py` | The panel icon |
 | `data/` | The icon, stylesheet and app grid entry |
 | `packaging/` | The packages; `files.sh` is what they share, `24.04/` has the oFono settings |
@@ -87,7 +88,9 @@ They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second 
 
 Bug reports and pull requests are welcome. For a bug, say which Ubuntu, phone and Deskring
 version you have, what you did and what happened; starting Deskring from a terminal shows
-error messages. Leave out names and phone numbers. For a larger change, open an issue first.
+error messages. For trouble with sound, attach a report: make a call, then choose "Save
+problem report…" in the menu. Leave out names and phone numbers. For a larger change, open an
+issue first.
 
 Contributions are under the project's license, the [GPL, version 3](LICENSE).
 

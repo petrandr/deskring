@@ -18,6 +18,8 @@ class Telephony(GObject.Object):
     __gsignals__ = {
         "changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
         "failed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        # "dial" or "answer": it was done here and not on the phone
+        "asked": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     def __init__(self, bus):
@@ -119,12 +121,14 @@ class Telephony(GObject.Object):
     def dial(self, number):
         if not self.gateways:
             return self.emit("failed", "Your phone is not connected")
+        self.emit("asked", "dial")
         self._do(next(iter(self.gateways)), self.GATEWAY, "Dial", self._dial(number))
 
     def _dial(self, number):
         return GLib.Variant("(s)", (number,))
 
     def answer(self, call):
+        self.emit("asked", "answer")
         if call.state == "waiting":  # keep the current call, on hold
             self._do(call.gateway, self.GATEWAY, "HoldAndAnswer")
         else:

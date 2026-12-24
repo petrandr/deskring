@@ -93,6 +93,22 @@ Deskring saves to disk: Ogg Opus files, some 15 MB an hour, each with the name a
 of the call, in ~/.local/share/deskring/recordings. Only your account can open them, but
 they are not encrypted, and the passcode hides them in the app only.
 
+## When a call has no sound
+
+Make a call, end it, and choose "Save problem report…" in the menu. It shows the report first;
+Save writes it to a file that you can send to whoever is helping you. Deskring sends nothing
+by itself.
+
+The report says for each of the last five calls whether the phone's sound came to this
+computer, whether it was sound or only silence, which speaker and microphone it used, and
+whether they were muted. It adds the versions of the system, the Bluetooth chip, the phone's
+maker, and what the system logged about Bluetooth sound in the last day. Names, phone
+numbers, messages and Bluetooth addresses are left out.
+
+To tell sound from silence, Deskring measures how loud both sides of a call are until it has
+heard some seconds of each. The sound itself is not kept, and the notes about the calls are
+in memory only, until Deskring quits.
+
 ## Reset
 
 Preferences > Reset Deskring removes the phone from this computer's Bluetooth, unpairs

@@ -34,6 +34,8 @@ from .preferences import Preferences  # noqa: E402
 from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
+from .report import Reporter  # noqa: E402
+from .reportwindow import ReportDialog  # noqa: E402
 from .sound import Sound  # noqa: E402
 from .support import Talks, counted, is_time  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
@@ -147,6 +149,7 @@ class App(Adw.Application):
             "The other person is not being recorded" if side == "voice"
             else "Your microphone is not being recorded"))
         self.recorded = self.recorded_call = None  # the recording being made, and its call
+        self.report = Reporter(silence if self.testing else pw_record, link=not self.testing)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._quit)
         system = None if self.testing else Gio.bus_get_sync(Gio.BusType.SYSTEM)
         self.phones = Phones(system, self.config["media-sound"])
@@ -170,6 +173,9 @@ class App(Adw.Application):
 
         self.telephony.connect("changed", self._calls_changed)
         self.telephony.connect("failed", lambda _t, text: self.tell(text))
+        self.telephony.connect("failed", lambda _t, text: self.report.note(f"Failed: {text}"))
+        self.telephony.connect("asked", lambda _t, what: self.report.note(
+            "Started in Deskring" if what == "dial" else "Answered in Deskring"))
         self.phones.connect("changed", self._phones_changed)
         self.messages.connect("changed", lambda *_: self.window.messages.update())
         self.messages.connect("arrived", self._message_arrived)
@@ -213,6 +219,7 @@ class App(Adw.Application):
         add("sync", self._refresh)
         add("support", self._support)
         add("donate", self._donate)
+        add("report", self._report)
         add("open", self.window_present)
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
@@ -277,6 +284,11 @@ class App(Adw.Application):
         self.window_present()
         if not self.locked and self.config["setup"]:
             Preferences(self).present(self.window)
+
+    def _report(self):
+        self.window_present()
+        if not self.locked:
+            ReportDialog(self, HERE).present(self.window)
 
     # Settings
 
@@ -363,6 +375,7 @@ class App(Adw.Application):
         self.link.reset()
         self._forget_messages()
         self.heard_in, self.asked_about = {}, None
+        self.report.clear()
         self.withdraw_notification("sound")
         self.book.set([], [])
         self.window.show_book(self.book)
@@ -394,6 +407,7 @@ class App(Adw.Application):
 
     def _quit(self):
         self.stop_recording()
+        self.report.end()
         self.sound.stop()
         self.sound.set_muted(False)
         self.echo.stop()
@@ -636,6 +650,7 @@ class App(Adw.Application):
             self.routed = {}
             self.checked_speakers = None
             self.echo.stop()
+            self.report.end()
             self._ask_how_it_sounded()
             return GLib.SOURCE_REMOVE
         objects = pipewire.dump()
@@ -667,6 +682,7 @@ class App(Adw.Application):
                 self.sound.if_silent(speaker, lambda: self.tell(
                     "The speaker for this call is muted, so you will not hear it"))
         self.call_window.show_devices(audio)
+        self.report.look(objects, audio, self.telephony.calls, self.config["echo-cancel"])
         self._check_headphones(objects, audio)
         return GLib.SOURCE_CONTINUE
 
