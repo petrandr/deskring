@@ -176,7 +176,7 @@ a card on Home after 10 calls and a week; the count stays on your computer.
 
 ## License
 
-Copyright 2026 Petros Andreou. Deskring is free software under the
+Copyright 2026 [Petros Andreou](https://www.petrosandreou.com/). Deskring is free software under the
 [GNU General Public License, version 3](LICENSE): you may use, change and share it, and
 versions you distribute must stay under the same license, with their source code. It comes
 without any warranty.
