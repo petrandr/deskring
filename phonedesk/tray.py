@@ -41,7 +41,9 @@ XML = f"""<node>
 class Tray:
     def __init__(self, bus, app_id, title, icon, on_activate):
         self.bus, self.on_activate = bus, on_activate
-        self.items = []  # (label, callback); no callback: greyed; None: a separator
+        self.items = {}  # id: (label, callback), or None for a separator
+        self.inside = {0: []}  # id: the ids in its menu
+        self.ids = {}  # what it is: id
         self.revision = 1
         self.properties = {
             "Category": GLib.Variant("s", "Communications"), "Id": GLib.Variant("s", app_id),
@@ -62,12 +64,30 @@ class Tray:
                       -1, None, None)
 
     def set_items(self, items):
-        labels = [i and (i[0], bool(i[1])) for i in items]
-        if labels != [i and (i[0], bool(i[1])) for i in self.items]:
+        """[(label, callback)]: no callback: greyed; a list of items: a menu of its own;
+        None instead of an item: a separator."""
+        before = self._shown()
+        self.items, self.inside = {}, {0: []}
+
+        def add(parent, items):
+            for place, item in enumerate(items):
+                # Each item keeps its own id, so that a click in a menu that has changed
+                # meanwhile never lands on another one, such as another person to call.
+                key = (parent, item[0] if item else place)
+                i = self.ids.setdefault(key, len(self.ids) + 1)
+                self.items[i] = item
+                self.inside[parent].append(i)
+                if item and isinstance(item[1], list):
+                    self.inside[i] = []
+                    add(i, item[1])
+        add(0, items)
+        if self._shown() != before:
             self.revision += 1
             self.bus.emit_signal(None, MENU_PATH, MENU, "LayoutUpdated",
                                  GLib.Variant("(ui)", (self.revision, 0)))
-        self.items = items
+
+    def _shown(self):
+        return self.inside, {i: item and bool(item[1]) for i, item in self.items.items()}
 
     def _get(self, _bus, _sender, _path, interface, name):
         if name == "Status":
@@ -77,20 +97,28 @@ class Tray:
     def _item(self, i):
         if i == 0:
             return {"children-display": GLib.Variant("s", "submenu")}
-        if not 0 < i <= len(self.items):
+        if i not in self.items:
             return {}
-        item = self.items[i - 1]
+        item = self.items[i]
         if item is None:
             return {"type": GLib.Variant("s", "separator")}
         # An underscore marks a shortcut key unless it is doubled.
-        return {"label": GLib.Variant("s", item[0].replace("_", "__")),
-                "enabled": GLib.Variant("b", bool(item[1]))}
+        shown = {"label": GLib.Variant("s", item[0].replace("_", "__")),
+                 "enabled": GLib.Variant("b", bool(item[1]))}
+        if i in self.inside:
+            shown["children-display"] = GLib.Variant("s", "submenu")
+        return shown
+
+    def _layout(self, i, depth):
+        """With the menus inside it, depth levels down; -1: all."""
+        return (i, self._item(i), [] if depth == 0 else [
+            GLib.Variant("(ia{sv}av)", self._layout(child, depth - 1))
+            for child in self.inside.get(i, [])])
 
     def _clicked(self, i, event):
-        if event == "clicked" and 0 < i <= len(self.items):
-            item = self.items[i - 1]
-            if item and item[1]:
-                GLib.idle_add(lambda: item[1]() and False)
+        item = self.items.get(i)
+        if event == "clicked" and item and callable(item[1]):
+            GLib.idle_add(lambda: item[1]() and False)
 
     def _call(self, _bus, _sender, _path, _interface, method, args, invocation):
         args = args.unpack()
@@ -98,13 +126,10 @@ class Tray:
         if method == "Activate":
             self.on_activate()
         elif method == "GetLayout":
-            children = [] if args[0] or args[1] == 0 else [
-                GLib.Variant("(ia{sv}av)", (i, self._item(i), []))
-                for i in range(1, len(self.items) + 1)]
-            result = GLib.Variant("(u(ia{sv}av))", (
-                self.revision, (args[0], self._item(args[0]), children)))
+            result = GLib.Variant("(u(ia{sv}av))",
+                                  (self.revision, self._layout(args[0], args[1])))
         elif method == "GetGroupProperties":
-            ids = args[0] or range(len(self.items) + 1)
+            ids = args[0] or [0, *self.items]
             result = GLib.Variant("(a(ia{sv}))", ([(i, self._item(i)) for i in ids],))
         elif method == "GetProperty":
             value = self._item(args[0]).get(args[1], GLib.Variant("s", ""))

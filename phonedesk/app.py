@@ -437,7 +437,7 @@ class App(Adw.Application):
         quiet = quiet_until(self.config, datetime.now())
         if quiet != self.quiet:
             self.quiet = quiet
-            self._show_tray()
+            self.show_tray()
         self.window.show_quiet(self.quiet_text)
         return GLib.SOURCE_CONTINUE
 
@@ -1068,7 +1068,7 @@ class App(Adw.Application):
         return {p.address for p in self.phones.paired} <= self.phones.forgotten
 
     def _show_status(self):
-        self._show_tray()
+        self.show_tray()
         self._show_phone()
         if self.telephony.calls:
             self.window.show_status("Call in progress" if not self.recorded else
@@ -1102,7 +1102,7 @@ class App(Adw.Application):
             self.connecting, self.starting = "", False
         self.emit("state-changed")
 
-    def _show_tray(self):
+    def show_tray(self):
         calls, connected = self.telephony.calls, bool(self.telephony.gateways)
         items = [("Phone connected" if connected else "Phone not connected", None), None]
         if calls:
@@ -1110,12 +1110,23 @@ class App(Adw.Application):
         if self.recorded:
             items.append(("Stop recording", self.stop_recording))
         items.append(("Open PhoneDesk", self.window_present))
+        favorites = [] if self.locked or calls else self.window.favorite_people()
+        if favorites:
+            items += [None, *((f"Call {p.name}", self._call_choice(p.numbers) if connected
+                               else None) for p in favorites), None]
         items.append(("Turn off Do not disturb", lambda: self.set_quiet("off")) if self.quiet
                      else ("Do not disturb", lambda: self.set_quiet(FOREVER)))
         if self.passcode.is_set and not self.locked:
             items.append(("Lock now", self.lock))
         items += [None, ("Quit and stop call alerts", self._quit)]
         self.tray.set_items(items)
+
+    def _call_choice(self, numbers):
+        """For the panel menu: calls the number, or a menu to choose one of several."""
+        if len(numbers) == 1:
+            return lambda: self.dial(numbers[0][0])
+        return [(" · ".join(filter(None, (kind, number))), lambda n=number: self.dial(n))
+                for number, kind in numbers]
 
     def sync_contacts(self, manual=False):
         address = next(iter(self.telephony.gateways.values()), "")

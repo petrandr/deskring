@@ -6,7 +6,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 from .callwindow import keypad
 from .compat import choice, spinner
 from .contacts import clean_number, digits, number_key
-from .homepage import HomePage, calls_to_return
+from .homepage import FAVORITES, HomePage, calls_to_return
 from .lockpage import LockPage
 from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
@@ -569,6 +569,11 @@ class MainWindow(Adw.ApplicationWindow):
                 self.cards.append(self._card(item))
         self.favorites.set_visible_child_name("list" if found else "empty")
         self.home.update()
+        self.app.show_tray()
+
+    def favorite_people(self):
+        """Those that Home and the panel menu have room for."""
+        return [i for i in self.contacts if i.marked][:FAVORITES]
 
     def call_person(self, button, item):
         if len(item.numbers) == 1:

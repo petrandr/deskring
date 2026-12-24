@@ -46,6 +46,8 @@ were typing is still there. Quitting forgets it.
 
 Favorites are the contacts starred on the phone, plus or minus what you change in PhoneDesk.
 Those changes stay on this computer: over Bluetooth, contacts can only be read.
+The first eight are also in the panel icon's menu, to call them from there; not while
+PhoneDesk is locked.
 
 Click the phone's name at the bottom of the sidebar, or Menu > Connection, to see how the
 phone is connected and what was loaded from it.

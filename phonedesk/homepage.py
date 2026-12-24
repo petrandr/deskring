@@ -86,7 +86,7 @@ class HomePage(Adw.Bin):
         chats = app.messages.conversations if app.config["messages"] else []
         lately = (now - timedelta(days=1)).isoformat()
         new = sum(m.when >= lately for c in chats for m in c.unread)
-        favorites = [i for i in self.window.contacts if i.marked][:FAVORITES]
+        favorites = self.window.favorite_people()
         notices = sorted((r.notification for r in self.window.notifications.rows.values()),
                          key=lambda n: n.time, reverse=True)
         loaded = app.book.contacts or app.book.history or chats or notices
