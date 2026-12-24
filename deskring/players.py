@@ -53,7 +53,7 @@ class Players:
                 self._properties(name, lambda found, n=name: found.get(
                     "PlaybackStatus") == "Paused" and self._call(n, PATH, PLAYER, "Play"))
             return GLib.SOURCE_REMOVE
-        if at_once:  # PhoneDesk is quitting: no time to ask
+        if at_once:  # Deskring is quitting: no time to ask
             for name in self.paused:
                 self._call(name, PATH, PLAYER, "Play")
             self.paused = []

@@ -12,13 +12,13 @@ gi.require_version("Adw", "1")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from phonedesk.app import App, DEFAULTS  # noqa: E402
-from phonedesk.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
-from phonedesk.homepage import calls_to_return, headline  # noqa: E402
-from phonedesk.mainwindow import call_items, contact_items  # noqa: E402
-from phonedesk.quiet import quiet_until, turned  # noqa: E402
-from phonedesk.reminders import choices, due, settled, time_text  # noqa: E402
-from phonedesk.tracker import Call  # noqa: E402
+from deskring.app import App, DEFAULTS  # noqa: E402
+from deskring.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
+from deskring.homepage import calls_to_return, headline  # noqa: E402
+from deskring.mainwindow import call_items, contact_items  # noqa: E402
+from deskring.quiet import quiet_until, turned  # noqa: E402
+from deskring.reminders import choices, due, settled, time_text  # noqa: E402
+from deskring.tracker import Call  # noqa: E402
 
 
 class ListTest(unittest.TestCase):
@@ -177,13 +177,13 @@ class BluetoothNameTest(unittest.TestCase):
                 found, now[:] = tuple(now), [name or "laptop", not name]
                 on_done("", *found)
             app.bluetooth.rename = rename
-            for name in ("PhoneDesk", "Desk", ""):
+            for name in ("Deskring", "Desk", ""):
                 App.set_bluetooth_name(app, name, errors.append)
-            self.assertEqual((asked, now[0]), (["PhoneDesk", "Desk", before], original))
+            self.assertEqual((asked, now[0]), (["Deskring", "Desk", before], original))
             self.assertEqual((app.config["bluetooth-name"], errors), ("", [""] * 3))
 
             app.bluetooth.rename = lambda _name, on_done: on_done("No", original, own)
-            App.set_bluetooth_name(app, "PhoneDesk", errors.append)
+            App.set_bluetooth_name(app, "Deskring", errors.append)
             self.assertEqual((app.config["bluetooth-name"], errors[-1]), ("", "No"))
 
 

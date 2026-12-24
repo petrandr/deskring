@@ -169,7 +169,7 @@ class Phone:
     @staticmethod
     def _file(data=b""):
         """In memory, not on disk, and only for this user."""
-        folder = os.path.join(GLib.get_user_runtime_dir(), "phonedesk")
+        folder = os.path.join(GLib.get_user_runtime_dir(), "deskring")
         os.makedirs(folder, mode=0o700, exist_ok=True)
         handle, path = tempfile.mkstemp(dir=folder, prefix="message")
         with os.fdopen(handle, "wb") as f:

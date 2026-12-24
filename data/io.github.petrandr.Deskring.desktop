@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=PhoneDesk
+Name=Deskring
 Comment=Take and make phone calls from the desktop
-Exec=phonedesk %u
-Icon=local.phonedesk.PhoneDesk
+Exec=deskring %u
+Icon=io.github.petrandr.Deskring
 Categories=Network;Telephony;
 MimeType=x-scheme-handler/tel;
-StartupWMClass=local.phonedesk.PhoneDesk
+StartupWMClass=io.github.petrandr.Deskring

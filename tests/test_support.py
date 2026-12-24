@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from phonedesk.support import CALLS, DAYS, SECONDS, Talks, counted, is_time  # noqa: E402
+from deskring.support import CALLS, DAYS, SECONDS, Talks, counted, is_time  # noqa: E402
 
 NOW = datetime(2026, 12, 24, 12)
 

@@ -4,5 +4,5 @@ if [ -d /run/systemd/system ] && [ "$1" != upgrade ]; then
     systemctl daemon-reload || true
     systemctl reload dbus || true
     systemctl try-restart ofono || true
-    echo "Restart the computer once, so that Bluetooth calls work as before PhoneDesk."
+    echo "Restart the computer once, so that Bluetooth calls work as before Deskring."
 fi

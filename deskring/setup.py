@@ -1,4 +1,4 @@
-"""The guided setup shown until PhoneDesk has been set up once."""
+"""The guided setup shown until Deskring has been set up once."""
 from gi.repository import Adw, GLib, Gtk
 
 from .compat import wrap_box
@@ -25,7 +25,7 @@ class SetupPage(Adw.Bin):
         self.phone = ConnectPanel(app)
         self.notifications = PairPanel(app)
         self.steps = [
-            ("look", "Welcome to PhoneDesk", "How should it look?", self._look()),
+            ("look", "Welcome to Deskring", "How should it look?", self._look()),
             ("name", "What should we call you?", "Only used to greet you on this computer",
              self._name()),
             ("phone", "Connect your phone", "For calls, contacts and recent calls",
@@ -99,7 +99,7 @@ class SetupPage(Adw.Bin):
         panel = {"phone": self.phone, "notifications": self.notifications}.get(name)
         skip = bool(panel and not panel.done)
         self.next.set_label("Skip for now" if skip else
-                            "Open PhoneDesk" if name == "ready" else "Continue")
+                            "Open Deskring" if name == "ready" else "Continue")
         self.next.set_css_classes(["pill", "flat" if skip else "suggested-action"])
         self.back.set_opacity(1 if self.step else 0)
         self.back.set_sensitive(self.step > 0)

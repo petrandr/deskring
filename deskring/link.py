@@ -1,7 +1,7 @@
 """Encrypted link to the KDE Connect app on the phone (protocol version 8).
 
-PhoneDesk only ever plays one part: it announces itself over UDP, the phone connects
-back over TCP and sends its identity, and PhoneDesk then starts TLS as the client.
+Deskring only ever plays one part: it announces itself over UDP, the phone connects
+back over TCP and sends its identity, and Deskring then starts TLS as the client.
 Nothing listens unless a phone is paired or the pairing window is open, and once a
 phone is paired only that phone's certificate is accepted."""
 import base64

@@ -5,13 +5,13 @@ from unittest import mock
 
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 from gi.repository import GLib  # noqa: E402
-from phonedesk.tray import Tray  # noqa: E402
+from deskring.tray import Tray  # noqa: E402
 
 
 class TrayTest(unittest.TestCase):
     def setUp(self):
         self.bus, self.called = mock.Mock(), []
-        with mock.patch("phonedesk.tray.Gio.bus_watch_name_on_connection"):
+        with mock.patch("deskring.tray.Gio.bus_watch_name_on_connection"):
             self.tray = Tray(self.bus, "id", "Title", "icon", lambda: None)
 
     def ask(self, method, args):

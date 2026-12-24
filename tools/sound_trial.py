@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""PhoneDesk's own call and sound code in one real call on Ubuntu 24.04.
+"""Deskring's own call and sound code in one real call on Ubuntu 24.04.
 
     python3 tools/sound_trial.py
 
 Run ofono_trial.py first and leave its setup in place. This needs the whole project folder.
 The report has no names, numbers or addresses; it is shown and saved as
-~/phonedesk-sound-report.txt. The recording it makes is deleted at the end."""
+~/deskring-sound-report.txt. The recording it makes is deleted at the end."""
 import os
 import re
 import shutil
@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import ofono_trial as trial  # noqa: E402
 from ofono_trial import report  # noqa: E402
 
-REPORT = os.path.join(trial.HOME, "phonedesk-sound-report.txt")
+REPORT = os.path.join(trial.HOME, "deskring-sound-report.txt")
 
 
 def check(good, text):
@@ -30,19 +30,19 @@ def check(good, text):
 class Test:
     def __init__(self):
         from gi.repository import Gio, GLib
-        from phonedesk import pipewire
-        from phonedesk.echo import EchoCanceller
-        from phonedesk.ofono import OFono, phone_service
-        from phonedesk.phones import Phones
-        from phonedesk.recording import Recorder
-        from phonedesk.sound import Sound
+        from deskring import pipewire
+        from deskring.echo import EchoCanceller
+        from deskring.ofono import OFono, phone_service
+        from deskring.phones import Phones
+        from deskring.recording import Recorder
+        from deskring.sound import Sound
         self.pipewire, self.context = pipewire, GLib.MainContext.default()
         self.config_dir = GLib.get_user_config_dir()
         system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
         self.errors = []
         self.phones = Phones(system)
         self.phone = phone_service(Gio.bus_get_sync(Gio.BusType.SESSION), system)
-        check(isinstance(self.phone, OFono), "PhoneDesk chooses oFono here "
+        check(isinstance(self.phone, OFono), "Deskring chooses oFono here "
               f"(PipeWire {'.'.join(map(str, pipewire.version()))})")
         self.phone.connect("failed", lambda _t, text: self.errors.append(text))
         self.echo, self.sound, self.recorder = EchoCanceller(), Sound(), Recorder()
@@ -52,7 +52,7 @@ class Test:
         self.routed, self.audio = {}, pipewire.Audio()
         self.speaker = self.folder = self.rule = ""
 
-    # Waiting, while PhoneDesk's code goes on working
+    # Waiting, while Deskring's code goes on working
 
     def until(self, condition, seconds, follow=False):
         end, next_look = time.monotonic() + seconds, 0
@@ -88,8 +88,8 @@ class Test:
     # What App._follow_audio does once a second
 
     def follow(self):
-        from phonedesk.echo import CLEANED, MICROPHONE, SPEAKER
-        from phonedesk.recording import node_name
+        from deskring.echo import CLEANED, MICROPHONE, SPEAKER
+        from deskring.recording import node_name
         objects = self.pipewire.dump()
         audio = self.audio = self.pipewire.read(objects)
         microphone = audio.default_microphone
@@ -113,7 +113,7 @@ class Test:
 
     def cleaned(self):
         """Whether the call takes its microphone from the echo canceller."""
-        from phonedesk.echo import CLEANED
+        from deskring.echo import CLEANED
         objects = self.pipewire.dump()
         audio = self.pipewire.read(objects)
         return any(o.get("type", "").endswith(":Link")
@@ -134,12 +134,12 @@ class Test:
         self.until(lambda: self.phones.paired, 10)
         if not check(self.phones.paired, "a paired phone is found"):
             return False
-        for _ in range(3):  # as PhoneDesk does, again and again
+        for _ in range(3):  # as Deskring does, again and again
             for phone in self.phones.paired:
                 self.phones.connect_phone(phone, self.errors.append)
             if self.until(lambda: self.phone.gateways, 25):
                 break
-        return check(self.phone.gateways, "PhoneDesk's way of connecting makes oFono ready"
+        return check(self.phone.gateways, "Deskring's way of connecting makes oFono ready"
                      + "".join(f"; {e}" for e in self.errors))
 
     def state(self):
@@ -197,7 +197,7 @@ class Test:
     def record(self):
         if not self.yes("Next, 10 seconds are recorded to test that. Do they agree?"):
             return report("SKIP", "recording")
-        self.folder = tempfile.mkdtemp(prefix="phonedesk-")
+        self.folder = tempfile.mkdtemp(prefix="deskring-")
         path = os.path.join(self.folder, "call.ogg")
         try:
             self.recorder.start(path)
@@ -241,7 +241,7 @@ class Test:
             shutil.rmtree(self.folder, ignore_errors=True)
         if self.rule:
             os.unlink(os.path.join(self.config_dir,
-                                   "wireplumber/bluetooth.lua.d/51-phonedesk.lua"))
+                                   "wireplumber/bluetooth.lua.d/51-deskring.lua"))
             trial.restart_sound()
 
 
@@ -251,7 +251,7 @@ def main():
     if not state or not state["ready"]:
         sys.exit("Run ofono_trial.py first, and do not undo it before this test.")
     print("""This makes one call of about three minutes. Before you go on:
-  1. Close PhoneDesk and turn Bluetooth off on your other laptop.
+  1. Close Deskring and turn Bluetooth off on your other laptop.
   2. Use this laptop's speakers and turn them up. No headphones: the test is about echo.
   3. Have someone ready who can talk, and tell them what they hear.""")
     test = None

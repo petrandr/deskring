@@ -7,7 +7,7 @@ import ssl
 import threading
 import time
 
-from phonedesk.link import own_identity
+from deskring.link import own_identity
 
 
 class FakeKdeConnect:

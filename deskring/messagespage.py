@@ -101,7 +101,7 @@ class MessagesPage(Adw.Bin):
         self.app, self.window = app, window
         self.key = self.address = ""  # of the open conversation
         self.drafts = {}
-        self.fresh = set()  # conversations with messages that came while PhoneDesk ran
+        self.fresh = set()  # conversations with messages that came while Deskring ran
         self._drawn = self._listed = None
 
         self.query = Gtk.SearchEntry(placeholder_text="Search messages", hexpand=True)

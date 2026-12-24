@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_kdeconnect import FakeKdeConnect  # noqa: E402
-from phonedesk.link import PhoneLink, notification_from, parse, verification_key  # noqa: E402
+from deskring.link import PhoneLink, notification_from, parse, verification_key  # noqa: E402
 
 
 def free_udp_port():
@@ -30,7 +30,7 @@ class LinkTest(unittest.TestCase):
         self.link = self.new_link()
 
     def new_link(self):
-        link = PhoneLink(os.path.join(self.folder, "pc"), "PhoneDesk (test)", self.udp,
+        link = PhoneLink(os.path.join(self.folder, "pc"), "Deskring (test)", self.udp,
                          ["127.0.0.2"])
         link.events = []
         for name in ("notification", "removed", "pairing-failed"):
@@ -256,7 +256,7 @@ class LinkTest(unittest.TestCase):
             self.spin(0.3)
             kind, body = parse(s.recv(65536))
         self.assertEqual((kind, body["tcpPort"], body["deviceName"]),
-                         ("kdeconnect.identity", self.link.tcp_port, "PhoneDesk  test "))
+                         ("kdeconnect.identity", self.link.tcp_port, "Deskring  test "))
 
     def test_odd_notifications(self):
         n = notification_from({"id": "1", "title": 5, "ticker": "t", "time": "x",

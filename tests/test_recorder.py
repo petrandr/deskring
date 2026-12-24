@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_recording import RATE, decode, run, strength, tone  # noqa: E402
-from phonedesk.recording import Recorder  # noqa: E402
+from deskring.recording import Recorder  # noqa: E402
 
 
 class RecorderTest(unittest.TestCase):
@@ -74,7 +74,7 @@ class RecorderTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path + "2"))
 
     def test_says_once_when_a_side_is_missing(self):
-        with mock.patch("phonedesk.recording.QUIET_SECONDS", 0.5):
+        with mock.patch("deskring.recording.QUIET_SECONDS", 0.5):
             self.recorder(lambda side: tone(side) if side == "voice"
                           else ["sleep", "9"]).start(self.path)
             run(1.5)

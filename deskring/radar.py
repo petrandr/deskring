@@ -1,4 +1,4 @@
-"""The pulsing circles shown while PhoneDesk searches, connects or loads."""
+"""The pulsing circles shown while Deskring searches, connects or loads."""
 from gi.repository import Gtk
 
 

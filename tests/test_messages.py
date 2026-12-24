@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_obex import FakeObex  # noqa: E402
-from phonedesk.messages import (Message, Messages, bmessage, can_reply,  # noqa: E402
+from deskring.messages import (Message, Messages, bmessage, can_reply,  # noqa: E402
                                 conversation_key, conversations_from, text_of)
 
 
@@ -46,7 +46,7 @@ class MessagesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        patch = mock.patch("phonedesk.messages.GLib.get_user_runtime_dir", lambda: self.folder)
+        patch = mock.patch("deskring.messages.GLib.get_user_runtime_dir", lambda: self.folder)
         patch.start()
         self.addCleanup(patch.stop)
         bus = Gio.TestDBus()
@@ -95,7 +95,7 @@ class MessagesTest(unittest.TestCase):
         self.messages.refresh()
         self.until(lambda: not self.messages._refreshing)
         self.assertEqual(self.messages.found[self.first].text, self.long)  # still whole
-        self.assertEqual((self.arrived, os.listdir(self.folder + "/phonedesk")), ([], []))
+        self.assertEqual((self.arrived, os.listdir(self.folder + "/deskring")), ([], []))
 
     def test_reading_all(self):
         self.obex.add("inbox", "Shop", "Sale", "20261224T070000", read=False)
@@ -145,7 +145,7 @@ class MessagesTest(unittest.TestCase):
         self.messages.send("99123456", "Again", self.errors.append)
         self.until(lambda: self.errors)
         self.assertEqual((states(), len(self.obex.pushed)), ([], 1))
-        self.assertEqual(os.listdir(self.folder + "/phonedesk"), [])
+        self.assertEqual(os.listdir(self.folder + "/deskring"), [])
 
     def test_phone_leaves_while_sending(self):
         self.open()

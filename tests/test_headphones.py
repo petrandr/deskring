@@ -3,8 +3,8 @@ import sys
 import unittest
 
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from phonedesk.headphones import connected, in_call, summary, warning, wired_speaker  # noqa: E402
-from phonedesk.pipewire import Device, read  # noqa: E402
+from deskring.headphones import connected, in_call, summary, warning, wired_speaker  # noqa: E402
+from deskring.pipewire import Device, read  # noqa: E402
 
 PHONE, BUDS = "02:00:00:00:00:01", "02:00:00:00:00:02"
 

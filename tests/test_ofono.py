@@ -9,9 +9,9 @@ from gi.repository import Gio, GLib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 from fake_ofono import PHONE, FakeOFono  # noqa: E402
-from phonedesk.ofono import OFono, phone_service  # noqa: E402
-from phonedesk.recording import pw_record  # noqa: E402
-from phonedesk.telephony import Telephony  # noqa: E402
+from deskring.ofono import OFono, phone_service  # noqa: E402
+from deskring.recording import pw_record  # noqa: E402
+from deskring.telephony import Telephony  # noqa: E402
 
 
 class OFonoTest(unittest.TestCase):
@@ -99,8 +99,8 @@ class OFonoTest(unittest.TestCase):
 class VersionTest(unittest.TestCase):
     def test_what_each_ubuntu_uses(self):
         for version, service, raw in (((1, 0), OFono, False), ((1, 6), Telephony, True)):
-            with mock.patch("phonedesk.pipewire.version", return_value=version), \
-                    mock.patch("phonedesk.recording.version", return_value=version), \
+            with mock.patch("deskring.pipewire.version", return_value=version), \
+                    mock.patch("deskring.recording.version", return_value=version), \
                     mock.patch.object(Telephony, "__init__", return_value=None):
                 self.assertIs(type(phone_service("session", "system")), service)
                 self.assertIs(type(phone_service("session", None)), Telephony)

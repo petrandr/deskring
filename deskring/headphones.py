@@ -105,6 +105,6 @@ def summary(found, answers, phone_connected):
             else "calls sound clear" if answer and answer["clear"]
             else "calls break up, as they share a Bluetooth chip with the phone" if answer
             else "calls will probably break up on this Bluetooth chip" if h.weak
-            else "not known yet. They share a Bluetooth chip with the phone, so PhoneDesk "
+            else "not known yet. They share a Bluetooth chip with the phone, so Deskring "
                  "will ask after a call"))
     return "\n".join(lines) or "No Bluetooth headphones connected"

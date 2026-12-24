@@ -53,7 +53,7 @@ def recording_warning(on_answer):
             "Many countries require you to tell the other person, or to get their consent, "
             "before you record.",
             "Recording without it can lead to fines, claims for damages or criminal charges.",
-            "PhoneDesk does not tell the other person. That is up to you, on every call.",
+            "Deskring does not tell the other person. That is up to you, on every call.",
             "Recordings are not encrypted, and you are responsible for how they are kept and "
             "shared."),
         # Short: with the count, a longer one would widen the window until it is over.
@@ -62,7 +62,7 @@ def recording_warning(on_answer):
 
 def passcode_warning(on_answer):
     return WarningDialog(
-        "Remove the passcode?", "PhoneDesk will no longer lock. Anyone who can use this "
+        "Remove the passcode?", "Deskring will no longer lock. Anyone who can use this "
         "computer while you are logged in will be able to:", (
             "Read your text messages, including codes from banks and other services.",
             "Send messages and make calls from your number, at your cost.",
@@ -124,7 +124,7 @@ class ResetDialog(Adw.AlertDialog):
         phones = " and ".join(p.name for p in app.phones.paired)
         recordings = len(app.recordings.all())
         super().__init__(
-            heading="Reset PhoneDesk?",
+            heading="Reset Deskring?",
             body=(f"{phones} will be disconnected and forgotten in this computer's Bluetooth. "
                   if phones else "")
             + "Notifications are unpaired, and your preferences, passcode and Start at login "
@@ -193,7 +193,7 @@ class Preferences(Adw.PreferencesDialog):
             general.add(self._switch(title, subtitle, value, changed))
 
         quiet = Adw.PreferencesGroup(
-            title="Do not disturb", description="No ringing, windows or banners from PhoneDesk. "
+            title="Do not disturb", description="No ringing, windows or banners from Deskring. "
             "Calls and messages are still listed. The phone itself is not silenced.")
         page.add(quiet)
         daily = self._switch("Every day", "", app.config["quiet-daily"],
@@ -239,7 +239,7 @@ class Preferences(Adw.PreferencesDialog):
         self.phone_button.connect("clicked", self._phone_clicked)
         self.phone.add_suffix(self.phone_button)
         phone.add(self.phone)
-        text = Adw.SwitchRow(title="Show text while PhoneDesk is locked",
+        text = Adw.SwitchRow(title="Show text while Deskring is locked",
                              subtitle="Otherwise only the app's name is shown",
                              active=app.config["show-text"])
         text.connect("notify::active", lambda r, _p: app.set_option("show-text", r.get_active()))
@@ -287,7 +287,7 @@ class Preferences(Adw.PreferencesDialog):
         security.add(self.after)
         reset = Adw.PreferencesGroup()
         page.add(reset)
-        row = Adw.ActionRow(title="Reset PhoneDesk",
+        row = Adw.ActionRow(title="Reset Deskring",
                             subtitle="Forgets the phone and all settings, and deletes recordings")
         button = Gtk.Button(label="Reset…", valign=Gtk.Align.CENTER,
                             css_classes=["destructive-action"])
@@ -342,7 +342,7 @@ class Preferences(Adw.PreferencesDialog):
         if error:
             return self.add_toast(Adw.Toast(title=error, use_markup=False, timeout=8))
         self.force_close()  # it still shows the old settings
-        self.app.tell("PhoneDesk was reset. To finish, forget this computer in the phone's "
+        self.app.tell("Deskring was reset. To finish, forget this computer in the phone's "
                       "Bluetooth settings too.")
 
     def _show_phone(self):

@@ -1,7 +1,7 @@
 """A stand-in for BlueZ with a phone and paired earbuds, for a private bus."""
 from gi.repository import Gio, GLib
 
-from phonedesk.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
+from deskring.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
                               MEDIA_PROFILE, TRANSPORT)
 
 ADAPTER = "/org/bluez/hci0"

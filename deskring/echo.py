@@ -10,9 +10,9 @@ import subprocess
 from gi.repository import GLib
 
 # The names of its PipeWire nodes.
-CLEANED = "phonedesk-echo-cleaned"
-MICROPHONE = "phonedesk-echo-microphone"
-SPEAKER = "phonedesk-echo-speaker"
+CLEANED = "deskring-echo-cleaned"
+MICROPHONE = "deskring-echo-microphone"
+SPEAKER = "deskring-echo-speaker"
 
 CONFIG = """context.spa-libs = {
   audio.convert.* = audioconvert/libspa-audioconvert
@@ -42,10 +42,10 @@ context.modules = [
 def config(microphone, speaker):
     """The devices are only where it starts; pipewire.route moves it like any stream."""
     def stream(name, target):
-        props = {"node.name": name, "node.description": "PhoneDesk echo cancellation"}
+        props = {"node.name": name, "node.description": "Deskring echo cancellation"}
         return json.dumps(props | ({"target.object": target} if target else {}))
     return CONFIG % (stream(MICROPHONE, microphone), stream(SPEAKER, speaker), json.dumps({
-        "node.name": CLEANED, "node.description": "PhoneDesk echo cancellation",
+        "node.name": CLEANED, "node.description": "Deskring echo cancellation",
         "media.class": "Audio/Source", "priority.session": 0, "priority.driver": 0}))
 
 
@@ -64,7 +64,7 @@ class EchoCanceller:
         if self._tries >= self.TRIES:
             return False
         self._tries += 1
-        path = os.path.join(GLib.get_user_runtime_dir(), "phonedesk", "echo.conf")
+        path = os.path.join(GLib.get_user_runtime_dir(), "deskring", "echo.conf")
         try:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
             with open(path, "w") as f:

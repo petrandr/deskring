@@ -9,7 +9,7 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk  # noqa: E402
-from phonedesk.compat import old_style  # noqa: E402
+from deskring.compat import old_style  # noqa: E402
 
 
 class OldStyleTest(unittest.TestCase):

@@ -1,5 +1,5 @@
 """Speakers, microphones and the phone's audio streams, from PipeWire's object list.
-`python3 -m phonedesk.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
+`python3 -m deskring.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
 from collections import Counter
 from dataclasses import dataclass, field
 import functools
@@ -187,8 +187,8 @@ def set_up_microphone(config_dir):
     Taking the microphone of a Bluetooth headset would need a second voice link next to
     the phone's, which one adapter may not carry: on Intel's 8087:0a2b both went silent
     ("corrupted SCO packet" in the kernel log)."""
-    file, rule = ("wireplumber.conf.d/51-phonedesk.conf", MICROPHONE_RULE) \
-        if version() >= (1, 4) else ("bluetooth.lua.d/51-phonedesk.lua", OLD_MICROPHONE_RULE)
+    file, rule = ("wireplumber.conf.d/51-deskring.conf", MICROPHONE_RULE) \
+        if version() >= (1, 4) else ("bluetooth.lua.d/51-deskring.lua", OLD_MICROPHONE_RULE)
     path = os.path.join(config_dir, "wireplumber", file)
     if os.path.exists(path):
         return ""

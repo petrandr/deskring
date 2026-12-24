@@ -20,7 +20,7 @@ def choices(now):
 
 
 def due(reminders, now):
-    """The keys of those whose time has come, also while PhoneDesk was not running."""
+    """The keys of those whose time has come, also while Deskring was not running."""
     return [key for key, r in reminders.items() if r["at"] <= now.isoformat()]
 
 

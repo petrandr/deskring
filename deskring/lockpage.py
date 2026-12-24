@@ -22,7 +22,7 @@ class LockPage(Adw.Bin):
         for child in (self.entry, self.message, self.button):
             box.append(child)
         icon = Gtk.Image(file=ICON, pixel_size=88, margin_bottom=8)
-        title = Gtk.Label(label="PhoneDesk is locked", css_classes=["lock-title"])
+        title = Gtk.Label(label="Deskring is locked", css_classes=["lock-title"])
         text = Gtk.Label(label="Incoming calls still come through", margin_bottom=16,
                          css_classes=["dim-label"])
         for child in (text, title, icon):

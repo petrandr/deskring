@@ -85,7 +85,7 @@ def contact_items(book):
 
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="PhoneDesk", default_width=860,
+        super().__init__(application=app, title="Deskring", default_width=860,
                          default_height=640, width_request=360, height_request=480,
                          hide_on_close=True)
         self.app = app
@@ -112,7 +112,7 @@ class MainWindow(Adw.ApplicationWindow):
             max_sidebar_width=240, sidebar_width_fraction=0.28)
         # Apart from the pages of every day: not in their list nor, until it is open, a tab.
         self.support = self.stack.add_titled_with_icon(
-            self._support_page(), "support", "Support PhoneDesk", "emote-love-symbolic")
+            self._support_page(), "support", "Support Deskring", "emote-love-symbolic")
         self.support.set_visible(False)
         self.messages.set_child(MessagesPage(app, self))
         self.messages = self.messages.get_child()
@@ -168,7 +168,7 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append("Connection", "app.connection")
         menu.append("Preferences", "app.preferences")
         support = Gio.Menu()
-        support.append("Support PhoneDesk", "app.support")
+        support.append("Support Deskring", "app.support")
         menu.append_section(None, support)
         end = Gio.Menu()
         end.append("Lock now", "app.lock")
@@ -269,11 +269,11 @@ class MainWindow(Adw.ApplicationWindow):
         line.append(Gtk.Image(icon_name="emote-love-symbolic", pixel_size=12))
         line.append(Gtk.Label(label="Support"))
         self.support_line = Gtk.Button(
-            child=line, action_name="app.support", tooltip_text="Support PhoneDesk",
+            child=line, action_name="app.support", tooltip_text="Support Deskring",
             halign=Gtk.Align.START, css_classes=["flat", "support-line"])
         content.append(self.support_line)
         view = Adw.ToolbarView(content=content)
-        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="PhoneDesk"))
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Deskring"))
         header.pack_end(self._menu_button(primary=True))
         header.pack_start(self._quiet_button())
         view.add_top_bar(header)
@@ -318,16 +318,16 @@ class MainWindow(Adw.ApplicationWindow):
     def _support_page(self):
         donate = Gtk.Button(label="Buy me a coffee on Ko-fi", action_name="app.donate",
                             halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"])
-        note = Gtk.Label(label="Opens Ko-fi in your browser. PhoneDesk never sees your "
+        note = Gtk.Label(label="Opens Ko-fi in your browser. Deskring never sees your "
                          "payment details.", wrap=True, justify=Gtk.Justification.CENTER,
                          css_classes=["caption", "dim-label"])
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         box.append(donate)
         box.append(note)
         return Adw.StatusPage(
-            icon_name="emote-love-symbolic", title="Enjoying PhoneDesk?", child=box,
+            icon_name="emote-love-symbolic", title="Enjoying Deskring?", child=box,
             css_classes=["support"],
-            description="PhoneDesk is free and has no ads. If it is useful to you, a coffee "
+            description="Deskring is free and has no ads. If it is useful to you, a coffee "
             "helps me keep improving it. Everything works the same either way.")
 
     def _focus_page(self):

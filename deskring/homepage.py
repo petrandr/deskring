@@ -160,7 +160,7 @@ class HomePage(Adw.Bin):
     def _support(self):
         """Shown once, until either button is pressed."""
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text.append(Gtk.Label(label=f"{self.app.config['support']['calls']} calls with PhoneDesk",
+        text.append(Gtk.Label(label=f"{self.app.config['support']['calls']} calls with Deskring",
                               xalign=0, wrap=True, css_classes=["heading"]))
         text.append(Gtk.Label(label="If it is useful to you, you can buy me a coffee.",
                               xalign=0, wrap=True, css_classes=["caption", "dim-label"]))

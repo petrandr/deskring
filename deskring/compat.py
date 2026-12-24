@@ -51,7 +51,7 @@ def spinner(**options):
 
 
 class _WrapLayout(Gtk.LayoutManager):
-    __gtype_name__ = "PhoneDeskWrapLayout"
+    __gtype_name__ = "DeskringWrapLayout"
 
     def __init__(self, across, down, align):
         super().__init__()
@@ -124,7 +124,7 @@ def wrap_box(child_spacing=0, line_spacing=0, align=0.0, **options):
 
 class _Choice(Gtk.Box):
     """Stands in for Adw.ToggleGroup."""
-    __gtype_name__ = "PhoneDeskChoice"
+    __gtype_name__ = "DeskringChoice"
     active_name = GObject.Property(type=str, default="")
 
     def __init__(self, **options):

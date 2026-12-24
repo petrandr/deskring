@@ -15,12 +15,15 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import GLib  # noqa: E402
 
+# App reads its settings, and moves PhoneDesk's: never the real ones.
+_home = tempfile.TemporaryDirectory()
+os.environ.update(XDG_CONFIG_HOME=_home.name + "/config", XDG_DATA_HOME=_home.name + "/data")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from phonedesk.app import App  # noqa: E402
-from phonedesk.pipewire import recording_links  # noqa: E402
-from phonedesk.recording import RATE, Mixer, Recorder, Recordings, gst  # noqa: E402
-from phonedesk.tracker import Call  # noqa: E402
+from deskring.app import App  # noqa: E402
+from deskring.pipewire import recording_links  # noqa: E402
+from deskring.recording import RATE, Mixer, Recorder, Recordings, gst  # noqa: E402
+from deskring.tracker import Call  # noqa: E402
 
 # Writes a tone as pw-record would, in real time.
 TONE = """import array, math, sys, time

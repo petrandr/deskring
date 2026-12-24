@@ -14,16 +14,16 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_bluez import BUDS, PHONE, FakeBluez  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
-from phonedesk.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
-from phonedesk.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
+from deskring.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
+from deskring.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
                                 HistoryEntry, contacts_from, history_from)
-from phonedesk import pipewire  # noqa: E402
-from phonedesk.passcode import Passcode  # noqa: E402
-from phonedesk.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
-from phonedesk.pipewire import Device, read  # noqa: E402
-from phonedesk.sound import RATE, TONES, is_silent, tone  # noqa: E402
-from phonedesk.telephony import Telephony  # noqa: E402
-from phonedesk.tracker import Call, CallTracker  # noqa: E402
+from deskring import pipewire  # noqa: E402
+from deskring.passcode import Passcode  # noqa: E402
+from deskring.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
+from deskring.pipewire import Device, read  # noqa: E402
+from deskring.sound import RATE, TONES, is_silent, tone  # noqa: E402
+from deskring.telephony import Telephony  # noqa: E402
+from deskring.tracker import Call, CallTracker  # noqa: E402
 
 
 def call(state, path="/ag1/call1"):
@@ -134,19 +134,19 @@ class MicrophoneRuleTest(unittest.TestCase):
             return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
                 "node.name": name, "media.class": "Audio/Source"}}}
         with tempfile.TemporaryDirectory() as folder, mock.patch(
-                "phonedesk.pipewire.dump", return_value=[]) as dump, mock.patch(
-                "phonedesk.pipewire.version", return_value=(1, 6)):
+                "deskring.pipewire.dump", return_value=[]) as dump, mock.patch(
+                "deskring.pipewire.version", return_value=(1, 6)):
             self.assertEqual(pipewire.set_up_microphone(folder), "")
             self.assertEqual(os.listdir(folder), [])  # try again next time
             dump.return_value = [node(1, "bluez_input.x"), node(2, "alsa_input.pci")]
             self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
-            path = os.path.join(folder, "wireplumber/wireplumber.conf.d/51-phonedesk.conf")
+            path = os.path.join(folder, "wireplumber/wireplumber.conf.d/51-deskring.conf")
             with open(path) as f:
                 self.assertIn('target.object = "alsa_input.pci"', f.read())
             self.assertEqual(pipewire.set_up_microphone(folder), "")
-            with mock.patch("phonedesk.pipewire.version", return_value=(1, 0)):
+            with mock.patch("deskring.pipewire.version", return_value=(1, 0)):
                 self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
-            with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-phonedesk.lua")) as f:
+            with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-deskring.lua")) as f:
                 self.assertIn('["target.object"] = "alsa_input.pci"', f.read())
 
 
@@ -403,12 +403,12 @@ class TelephonyTest(unittest.TestCase):
             bluetooth.rename(*args, lambda *answer: answers.append(answer), **options)
             self.until(lambda: answers)
             return answers.pop(), bluez.alias
-        self.assertEqual(rename("PhoneDesk"), (("", "laptop", True), "PhoneDesk"))
-        self.assertEqual(rename("Desk"), (("", "PhoneDesk", False), "Desk"))
-        self.assertEqual(rename("", only_if="PhoneDesk")[1], "Desk")  # changed elsewhere
+        self.assertEqual(rename("Deskring"), (("", "laptop", True), "Deskring"))
+        self.assertEqual(rename("Desk"), (("", "Deskring", False), "Desk"))
+        self.assertEqual(rename("", only_if="Deskring")[1], "Desk")  # changed elsewhere
         self.assertEqual(rename("", only_if="Desk")[1], "laptop")
         bluez.error = "org.bluez.Error.Failed"
-        self.assertEqual(rename("PhoneDesk"), (("Not today", "laptop", True), "laptop"))
+        self.assertEqual(rename("Deskring"), (("Not today", "laptop", True), "laptop"))
 
     def test_forgetting_the_phone(self):
         bluez, answers = FakeBluez(self.buses[0]), []

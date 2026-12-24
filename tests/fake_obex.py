@@ -1,7 +1,7 @@
 """A stand-in for obexd with a phone's text messages, for a private bus."""
 from gi.repository import Gio, GLib
 
-from phonedesk.messages import OBEX, text_of
+from deskring.messages import OBEX, text_of
 
 SESSION = "/org/bluez/obex/client/session1"
 XML = """<node><interface name='org.bluez.obex.Client1'>

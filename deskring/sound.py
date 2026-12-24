@@ -52,7 +52,7 @@ class Sound:
         key = "0" if key == "+" else key
         if not self.enabled or key not in TONES:
             return
-        folder = os.path.join(GLib.get_user_runtime_dir(), "phonedesk")
+        folder = os.path.join(GLib.get_user_runtime_dir(), "deskring")
         path = os.path.join(folder, f"key{list(TONES).index(key)}.wav")
         try:
             if not os.path.exists(path):

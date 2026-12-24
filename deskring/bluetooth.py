@@ -14,7 +14,7 @@ from .errors import error_text
 from .phones import BLUEZ, DEVICE
 
 ADAPTER, AGENT = "org.bluez.Adapter1", "org.bluez.Agent1"
-AGENT_PATH = "/local/phonedesk/agent"
+AGENT_PATH = "/io/github/petrandr/Deskring/agent"
 AGENT_XML = """<node><interface name='org.bluez.Agent1'>
 <method name='Release'/><method name='Cancel'/>
 <method name='RequestConfirmation'><arg direction='in' type='o'/><arg direction='in' type='u'/></method>

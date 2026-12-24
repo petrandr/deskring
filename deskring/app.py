@@ -24,6 +24,7 @@ from .mainwindow import MainWindow  # noqa: E402
 from .notifications import PairPanel  # noqa: E402
 from . import headphones, pipewire  # noqa: E402
 from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
+from .formerly import move_over  # noqa: E402
 from .ofono import phone_service  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .messages import Messages, can_reply, conversation_key  # noqa: E402
@@ -38,9 +39,9 @@ from .support import Talks, counted, is_time  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
 from .tray import Tray  # noqa: E402
 
-APP_ID = "local.phonedesk.PhoneDesk"
+APP_ID = "io.github.petrandr.Deskring"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAUNCHER = os.path.join(HERE, "phonedesk.sh")
+LAUNCHER = os.path.join(HERE, "deskring.sh")
 ICON = os.path.join(HERE, "data", "icon.svg")
 DONATIONS = "https://ko-fi.com/petrosandreou"
 RECONNECT_SECONDS = 60
@@ -57,13 +58,13 @@ DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "quiet-from": "22:00", "quiet-to": "07:00", "quiet-favorites": True,
             "headphones": {},  # how calls sound in them, see headphones.py
             "reminders": {},  # to call back, see reminders.py
-            "missed-alerts": [],  # ids, as the desktop keeps them after PhoneDesk quits
+            "missed-alerts": [],  # ids, as the desktop keeps them after Deskring quits
             "calls-seen": "",  # the newest call when the calls were last looked at
             "returned": {},  # number -> the missed call that needs no call back
             "support": {},  # when to ask for a donation, see support.py
             "favorites": {}}  # number -> starred here, or unstarred although it is on the phone
 SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
-# Calls are announced by PhoneDesk itself while the phone's calls come here.
+# Calls are announced by Deskring itself while the phone's calls come here.
 CALL_APPS = ("com.android.incallui", "com.android.server.telecom", "com.google.android.dialer")
 
 
@@ -75,8 +76,12 @@ class App(Adw.Application):
         super().__init__(application_id=APP_ID,
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         # Test mode: no system Bluetooth, no sound, no touching the microphone.
-        self.testing = os.environ.get("PHONEDESK_TEST") == "1"
-        self.config_path = os.path.join(GLib.get_user_config_dir(), "phonedesk", "config.json")
+        self.testing = os.environ.get("DESKRING_TEST") == "1"
+        self.autostart_path = os.path.join(
+            GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
+        if move_over("deskring", GLib.get_user_config_dir(), GLib.get_user_data_dir()):
+            self.set_autostart(True)
+        self.config_path = os.path.join(GLib.get_user_config_dir(), "deskring", "config.json")
         self.config = dict(DEFAULTS)
         try:
             with open(self.config_path) as f:
@@ -86,14 +91,12 @@ class App(Adw.Application):
         except (OSError, ValueError, TypeError):
             pass
         self.passcode = Passcode(
-            os.path.join(GLib.get_user_config_dir(), "phonedesk", "passcode.json"))
+            os.path.join(GLib.get_user_config_dir(), "deskring", "passcode.json"))
         self.locked = self.passcode.is_set
         self.last_used = 0
         self.link_peer = None
         self.pending_number = ""  # to show on the keypad once unlocked
         self.pending_message = ""  # the conversation to open then
-        self.autostart_path = os.path.join(
-            GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
         self.routed = {}  # stream id -> device name, during a call
         self.audio_timer = self.audio_soon = 0
         self.checked_speakers = None
@@ -124,7 +127,7 @@ class App(Adw.Application):
 
         self.book = ContactBook()
         try:  # earlier versions saved contacts, unencrypted
-            os.unlink(os.path.join(GLib.get_user_data_dir(), "phonedesk", "contacts.json"))
+            os.unlink(os.path.join(GLib.get_user_data_dir(), "deskring", "contacts.json"))
         except OSError:
             pass
         self.tracker = CallTracker()
@@ -132,7 +135,7 @@ class App(Adw.Application):
         self.sound = Sound(enabled=not self.testing)
         self.echo = EchoCanceller()
         self.recordings = Recordings(
-            os.path.join(GLib.get_user_data_dir(), "phonedesk", "recordings"))
+            os.path.join(GLib.get_user_data_dir(), "deskring", "recordings"))
         self.recorder = Recorder(silence if self.testing else pw_record)
         self.recorder.connect("failed", self._recorder_failed)
         self.recorder.connect("quiet", lambda _r, side: self.tell(
@@ -149,10 +152,10 @@ class App(Adw.Application):
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.telephony = phone_service(session, system)
         self.players = Players(session)
-        self.tray = Tray(session, APP_ID, "PhoneDesk", ICON, self.window_present)
+        self.tray = Tray(session, APP_ID, "Deskring", ICON, self.window_present)
         self.link = PhoneLink(
-            os.path.join(GLib.get_user_data_dir(), "phonedesk", "link"),
-            f"PhoneDesk {socket.gethostname()}")
+            os.path.join(GLib.get_user_data_dir(), "deskring", "link"),
+            f"Deskring {socket.gethostname()}")
         self.messages = Messages(None if self.testing else session,
                                  busy=lambda: bool(self.telephony.calls))
         self._actions()
@@ -297,7 +300,7 @@ class App(Adw.Application):
             self.window.show_greeting()
 
     def set_bluetooth_name(self, name, on_done):
-        """The name other devices see; "" puts back the one from before PhoneDesk's. Calls
+        """The name other devices see; "" puts back the one from before Deskring's. Calls
         on_done(error)."""
         ours, before = self.config["bluetooth-name"], self.config["bluetooth-name-before"]
 
@@ -332,7 +335,7 @@ class App(Adw.Application):
         if on:
             os.makedirs(os.path.dirname(self.autostart_path), exist_ok=True)
             with open(self.autostart_path, "w") as f:
-                f.write("[Desktop Entry]\nType=Application\nName=PhoneDesk\n"
+                f.write("[Desktop Entry]\nType=Application\nName=Deskring\n"
                         f'Exec="{LAUNCHER}" --background\nIcon={APP_ID}\n')
         elif self.autostart:
             os.unlink(self.autostart_path)
@@ -408,7 +411,7 @@ class App(Adw.Application):
         if self.window.is_visible():
             self.window.toast(text)
         else:
-            note = Gio.Notification.new("PhoneDesk")
+            note = Gio.Notification.new("Deskring")
             note.set_body(text)
             self.send_notification("problem", note)
 
@@ -1060,7 +1063,7 @@ class App(Adw.Application):
             return
         self.bluetooth.cancel()
         note = Gio.Notification.new(f"{phone.name} has to be paired again")
-        note.set_body("Open PhoneDesk to pair it. Until then it cannot announce calls.")
+        note.set_body("Open Deskring to pair it. Until then it cannot announce calls.")
         note.set_default_action("app.open")
         self.send_notification("pair-again", note)
 
@@ -1118,7 +1121,7 @@ class App(Adw.Application):
             items.append(("Show call", self.call_window.present))
         if self.recorded:
             items.append(("Stop recording", self.stop_recording))
-        items.append(("Open PhoneDesk", self.window_present))
+        items.append(("Open Deskring", self.window_present))
         favorites = [] if self.locked or calls else self.window.favorite_people()
         if favorites:
             items.append(("Favorites", [line for p in favorites
@@ -1205,5 +1208,5 @@ class App(Adw.Application):
 
 
 def main():
-    GLib.set_application_name("PhoneDesk")
+    GLib.set_application_name("Deskring")
     return App().run(sys.argv)

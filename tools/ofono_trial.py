@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Can PhoneDesk's calls work on Ubuntu 24.04, through oFono? One file, for that laptop.
+"""Can Deskring's calls work on Ubuntu 24.04, through oFono? One file, for that laptop.
 
     python3 ofono_trial.py         sets oFono up, then tries a call each way
     python3 ofono_trial.py call    tries the calls again
     python3 ofono_trial.py undo    puts everything back
 
 The report has no names, numbers or Bluetooth addresses. It is shown and saved as
-~/phonedesk-trial-report.txt; nothing is sent anywhere."""
+~/deskring-trial-report.txt; nothing is sent anywhere."""
 import getpass
 import json
 import os
@@ -18,11 +18,11 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-STATE = os.path.join(HOME, ".local/state/phonedesk-trial.json")
-REPORT = os.path.join(HOME, "phonedesk-trial-report.txt")
-SOUND = os.path.join(HOME, ".config/wireplumber/bluetooth.lua.d/51-phonedesk-trial.lua")
-SERVICE = "/etc/systemd/system/ofono.service.d/phonedesk-trial.conf"
-POLICY = "/etc/dbus-1/system.d/phonedesk-trial.conf"
+STATE = os.path.join(HOME, ".local/state/deskring-trial.json")
+REPORT = os.path.join(HOME, "deskring-trial-report.txt")
+SOUND = os.path.join(HOME, ".config/wireplumber/bluetooth.lua.d/51-deskring-trial.lua")
+SERVICE = "/etc/systemd/system/ofono.service.d/deskring-trial.conf"
+POLICY = "/etc/dbus-1/system.d/deskring-trial.conf"
 OFONO, MODEM = "org.ofono", "org.ofono.Modem"
 CALLS, CALL = "org.ofono.VoiceCallManager", "org.ofono.VoiceCall"
 WAIT = 120  # seconds, for the phone and for a call

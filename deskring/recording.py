@@ -32,7 +32,7 @@ PIPELINE = ("appsrc name=in format=time caps=audio/x-raw,format=S16LE,rate=%d,ch
 
 
 def node_name(side):
-    return f"phonedesk-recorder-{side}"
+    return f"deskring-recorder-{side}"
 
 
 def pw_record(side):
@@ -40,7 +40,7 @@ def pw_record(side):
     # Before 1.4 there is no --raw: "-" alone gives raw samples.
     raw = ["--raw"] if version() >= (1, 4) else []
     return ["setpriv", "--pdeathsig", "TERM", "pw-record", *raw, "--format", "s16", "--rate", str(RATE), "--channels", "2", "--target", "0", "--latency", "none",
-            "-P", "{ node.name = %s, node.description = \"PhoneDesk recording\" }"
+            "-P", "{ node.name = %s, node.description = \"Deskring recording\" }"
             % node_name(side), "-"]
 
 

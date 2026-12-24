@@ -8,7 +8,7 @@ from gi.repository import Gio, GLib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from phonedesk.players import PATH, PLAYER, PREFIX, Players  # noqa: E402
+from deskring.players import PATH, PLAYER, PREFIX, Players  # noqa: E402
 
 XML = f"""<node><interface name='{PLAYER}'><method name='Play'/><method name='Pause'/>
 <property name='PlaybackStatus' type='s' access='read'/>
@@ -42,7 +42,7 @@ def connect(address):
 
 class PlayersTest(unittest.TestCase):
     def setUp(self):
-        patch = mock.patch("phonedesk.players.RESUME_AFTER", 150)
+        patch = mock.patch("deskring.players.RESUME_AFTER", 150)
         patch.start()
         self.addCleanup(patch.stop)
         test_bus = Gio.TestDBus()
