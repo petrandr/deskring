@@ -12,7 +12,9 @@ Requires:       python3 >= 3.12
 Requires:       python3-gobject
 Requires:       (gobject-introspection or girepository-1_0)
 Requires:       (gtk4 >= 4.18 or libgtk-4-1 >= 4.18)
-Requires:       (libadwaita >= 1.7 or typelib(Adw) = 1)
+Requires:       libadwaita >= 1.7
+# openSUSE keeps the bindings apart from the library, which is also called libadwaita.
+Requires:       (typelib(Adw) = 1 if libadwaita-1-0)
 Requires:       (gstreamer1 or typelib(Gst) = 1.0)
 Requires:       (gstreamer1-plugins-base or gstreamer-plugins-base)
 Requires:       (gstreamer1-plugins-good or gstreamer-plugins-good)
