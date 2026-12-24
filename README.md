@@ -1,6 +1,6 @@
 <p align="center"><img src="data/icon.svg" width="96" alt=""></p>
 <h1 align="center">Deskring</h1>
-<p align="center">Your Android phone's calls, texts and notifications on your computer.<br>
+<p align="center">Your smartphone's calls, texts and notifications on your computer.<br>
 Answer from there and leave the phone where it is.</p>
 <p align="center"><sub>For Linux today. Windows and macOS are planned for later.</sub></p>
 <p align="center">
@@ -52,8 +52,8 @@ and no cloud: everything stays between the phone and the computer.
 
 ## Install
 
-You need a computer with Linux and Bluetooth, and an Android phone. iPhones have not been
-tried.
+You need a computer with Linux and Bluetooth, and a smartphone. Deskring is made and tested with
+Android. iPhones connect too, but are [new to it](#good-to-know).
 
 1. Download the file for your system from the
    [latest release](https://github.com/petrandr/deskring/releases/latest).
@@ -109,6 +109,10 @@ sudo firewall-cmd --permanent --add-service=kdeconnect && sudo firewall-cmd --re
 - **With Bluetooth headphones**, some computers cannot carry the call and the headphones
   together, and the sound breaks up. Deskring asks how the first such call sounded, and
   uses the computer's own speakers from then on if it was bad.
+- **iPhones** have only been tried briefly: one connected and made a call, but the other person
+  could not be heard on the computer, which is being looked into. Phone notifications need
+  Android, as an iPhone does not let KDE Connect read them. How did yours do?
+  [Tell us](https://github.com/petrandr/deskring/issues).
 - **The phone is with one computer at a time.** Quit Deskring on one to use it on another.
 - **KDE Connect or GSConnect on the computer** must not run at the same time as Deskring's
   phone notifications.
