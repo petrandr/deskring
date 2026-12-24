@@ -2,7 +2,7 @@
 pkgname=deskring
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Handle your Android phone's calls and notifications"
+pkgdesc="Handle your smartphone's calls and notifications"
 arch=(any)
 url="https://github.com/petrandr/deskring"
 license=(GPL-3.0-only)

@@ -3,7 +3,7 @@
 Name:           deskring
 Version:        %{version}
 Release:        1
-Summary:        Handle your Android phone's calls and notifications
+Summary:        Handle your smartphone's calls and notifications
 License:        GPL-3.0-only
 URL:            https://github.com/petrandr/deskring
 BuildArch:      noarch

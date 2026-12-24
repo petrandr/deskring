@@ -1,1 +1,1 @@
-"""Deskring: take and make your Android phone calls from the desktop."""
+"""Deskring: take and make your smartphone's calls from the desktop."""

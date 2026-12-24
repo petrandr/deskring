@@ -9,7 +9,7 @@ Priority: optional
 Homepage: https://github.com/petrandr/deskring
 Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0 (>= 4.18), gir1.2-adw-1 (>= 1.7), adwaita-icon-theme, librsvg2-common, glib-networking, openssl, bluez, bluez-obexd, pipewire (>= 1.4), pipewire-bin, wireplumber, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, libspa-0.2-bluetooth (>= 1.4), sound-theme-freedesktop
 Recommends: gnome-shell-ubuntu-extensions | gnome-shell-extension-appindicator
-Description: Handle your Android phone's calls and notifications
+Description: Handle your smartphone's calls and notifications
  Answer, reject and make your phone's calls over Bluetooth, using the
  computer's microphone and speakers, record them, and browse contacts and
  recent calls.
