@@ -34,6 +34,7 @@ from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .sound import Sound  # noqa: E402
+from .support import Talks, counted, is_time  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
 from .tray import Tray  # noqa: E402
 
@@ -41,6 +42,7 @@ APP_ID = "local.phonedesk.PhoneDesk"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.path.join(HERE, "phonedesk.sh")
 ICON = os.path.join(HERE, "data", "icon.svg")
+DONATIONS = "https://ko-fi.com/petrosandreou"
 RECONNECT_SECONDS = 60
 DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": True,
@@ -58,6 +60,7 @@ DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "missed-alerts": [],  # ids, as the desktop keeps them after PhoneDesk quits
             "calls-seen": "",  # the newest call when the calls were last looked at
             "returned": {},  # number -> the missed call that needs no call back
+            "support": {},  # when to ask for a donation, see support.py
             "favorites": {}}  # number -> starred here, or unstarred although it is on the phone
 SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
 # Calls are announced by PhoneDesk itself while the phone's calls come here.
@@ -125,6 +128,7 @@ class App(Adw.Application):
         except OSError:
             pass
         self.tracker = CallTracker()
+        self.talks = Talks()
         self.sound = Sound(enabled=not self.testing)
         self.echo = EchoCanceller()
         self.recordings = Recordings(
@@ -198,6 +202,8 @@ class App(Adw.Application):
             self.add_action(action)
         add("quit", self._quit)
         add("sync", self._refresh)
+        add("support", self._support)
+        add("donate", self._donate)
         add("open", self.window_present)
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
@@ -561,6 +567,9 @@ class App(Adw.Application):
         elif self.config["pause-media"] and not all(map(self.silenced, calls)):
             self.players.pause()
         events = self.tracker.update(calls)
+        talks = self.talks.ended(calls, GLib.get_monotonic_time() / 1e6)
+        if talks and not self.config["support"].get("done"):
+            self._save("support", counted(self.config["support"], talks, datetime.now()))
         self._send_replies(calls)
         talking = {number_key(c.number) for c in calls if not c.ringing} - {""}
         for key in talking:
@@ -1112,8 +1121,8 @@ class App(Adw.Application):
         items.append(("Open PhoneDesk", self.window_present))
         favorites = [] if self.locked or calls else self.window.favorite_people()
         if favorites:
-            items += [None, *((f"Call {p.name}", self._call_choice(p.numbers) if connected
-                               else None) for p in favorites), None]
+            items.append(("Favorites", [line for p in favorites
+                                        for line in self._call_lines(p, connected)]))
         items.append(("Turn off Do not disturb", lambda: self.set_quiet("off")) if self.quiet
                      else ("Do not disturb", lambda: self.set_quiet(FOREVER)))
         if self.passcode.is_set and not self.locked:
@@ -1121,12 +1130,39 @@ class App(Adw.Application):
         items += [None, ("Quit and stop call alerts", self._quit)]
         self.tray.set_items(items)
 
-    def _call_choice(self, numbers):
-        """For the panel menu: calls the number, or a menu to choose one of several."""
-        if len(numbers) == 1:
-            return lambda: self.dial(numbers[0][0])
-        return [(" · ".join(filter(None, (kind, number))), lambda n=number: self.dial(n))
-                for number, kind in numbers]
+    def _support(self):
+        self.window_present()
+        if not self.locked and self.config["setup"]:
+            self.window.show_support()
+
+    @property
+    def asks_support(self):
+        return is_time(self.config["support"], datetime.now())
+
+    def support_asked(self):
+        """Never to be asked again."""
+        if not self.config["support"].get("done"):
+            self._save("support", {"done": True})
+            self.window.home.update()
+
+    def _donate(self):
+        self.support_asked()
+
+        def opened(launcher, result):
+            try:
+                launcher.launch_finish(result)
+            except GLib.Error as error:
+                if not error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED):
+                    self.tell(f"Could not open the browser. The page is {DONATIONS}")
+        Gtk.UriLauncher.new(DONATIONS).launch(self.window, None, opened)
+
+    def _call_lines(self, person, connected):
+        """For the panel menu: the name, or a line for each of several numbers. Not a further
+        menu: Ubuntu's panel is not made for menus that deep."""
+        several = len(person.numbers) > 1
+        return [(" · ".join(filter(None, (person.name, kind, number))) if several
+                 else person.name, (lambda n=number: self.dial(n)) if connected else None)
+                for number, kind in person.numbers]
 
     def sync_contacts(self, manual=False):
         address = next(iter(self.telephony.gateways.values()), "")

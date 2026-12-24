@@ -110,6 +110,10 @@ class MainWindow(Adw.ApplicationWindow):
         self.split = Adw.OverlaySplitView(
             sidebar=self._sidebar(), content=self._content(), min_sidebar_width=220,
             max_sidebar_width=240, sidebar_width_fraction=0.28)
+        # Apart from the pages of every day: not in their list nor, until it is open, a tab.
+        self.support = self.stack.add_titled_with_icon(
+            self._support_page(), "support", "Support PhoneDesk", "emote-love-symbolic")
+        self.support.set_visible(False)
         self.messages.set_child(MessagesPage(app, self))
         self.messages = self.messages.get_child()
         self.lock_page = LockPage(app.passcode, app.unlock)
@@ -163,6 +167,9 @@ class MainWindow(Adw.ApplicationWindow):
         menu.append("Refresh from phone", "app.sync")
         menu.append("Connection", "app.connection")
         menu.append("Preferences", "app.preferences")
+        support = Gio.Menu()
+        support.append("Support PhoneDesk", "app.support")
+        menu.append_section(None, support)
         end = Gio.Menu()
         end.append("Lock now", "app.lock")
         end.append("Quit and stop call alerts", "app.quit")
@@ -251,9 +258,20 @@ class MainWindow(Adw.ApplicationWindow):
         self.greeting.append(self.hello)
         self.greeting.append(self.who)
         self.show_greeting()
+        above = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        above.append(self.greeting)
+        above.append(self.side)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        content.append(self.greeting)
-        content.append(self.side)
+        # Scrolls in a low window, which would otherwise cut off what is below, or the tabs.
+        content.append(Gtk.ScrolledWindow(child=above, vexpand=True,
+                                          hscrollbar_policy=Gtk.PolicyType.NEVER))
+        line = Gtk.Box(spacing=8)
+        line.append(Gtk.Image(icon_name="emote-love-symbolic", pixel_size=12))
+        line.append(Gtk.Label(label="Support"))
+        self.support_line = Gtk.Button(
+            child=line, action_name="app.support", tooltip_text="Support PhoneDesk",
+            halign=Gtk.Align.START, css_classes=["flat", "support-line"])
+        content.append(self.support_line)
         view = Adw.ToolbarView(content=content)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="PhoneDesk"))
         header.pack_end(self._menu_button(primary=True))
@@ -283,10 +301,34 @@ class MainWindow(Adw.ApplicationWindow):
     def _page_changed(self, *_):
         name = self.stack.get_visible_child_name()
         self.page_title.set_title(self.stack.get_page(self.stack.get_visible_child()).get_title())
-        self.side.select_row(self.side_rows[name])
+        self.side.select_row(self.side_rows.get(name))
+        self.support.set_visible(name == "support")
+        if name == "support":
+            self.support_line.add_css_class("open")
+        else:
+            self.support_line.remove_css_class("open")
         self._calls_opened()
         if not self.side.get_focus_child():  # arrow keys are moving through the sidebar
             self._focus_page()
+
+    def show_support(self):
+        self.support.set_visible(True)
+        self.stack.set_visible_child_name("support")
+
+    def _support_page(self):
+        donate = Gtk.Button(label="Buy me a coffee on Ko-fi", action_name="app.donate",
+                            halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"])
+        note = Gtk.Label(label="Opens Ko-fi in your browser. PhoneDesk never sees your "
+                         "payment details.", wrap=True, justify=Gtk.Justification.CENTER,
+                         css_classes=["caption", "dim-label"])
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        box.append(donate)
+        box.append(note)
+        return Adw.StatusPage(
+            icon_name="emote-love-symbolic", title="Enjoying PhoneDesk?", child=box,
+            css_classes=["support"],
+            description="PhoneDesk is free and has no ads. If it is useful to you, a coffee "
+            "helps me keep improving it. Everything works the same either way.")
 
     def _focus_page(self):
         def focus():

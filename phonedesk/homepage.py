@@ -104,7 +104,7 @@ class HomePage(Adw.Bin):
         drawn = (now.date(), calls, names, ready, chats[:MESSAGES], people,
                  [(i.name, i.numbers) for i in favorites],
                  [(n.id, n.time, n.title, n.text) for n in notices[:NOTIFICATIONS]],
-                 len(notices), [app.reminder(h.number) for h, _n in calls])
+                 len(notices), [app.reminder(h.number) for h, _n in calls], app.asks_support)
         if drawn == self._drawn:  # leaves the focus where it is
             return
         self._drawn = drawn
@@ -119,6 +119,8 @@ class HomePage(Adw.Bin):
             self._section("Calls to return", "recents", self._rows([
                 self._call(h, count, name, ready)
                 for (h, count), name in zip(calls[:CALLS], names)]))
+        if app.asks_support:
+            self.sections.append(self._support())
         if chats:
             rows = self._rows([ConversationRow(c, name)
                                for c, name in zip(chats[:MESSAGES], people)])
@@ -154,6 +156,33 @@ class HomePage(Adw.Bin):
         for row in rows:
             found.append(row)
         return found
+
+    def _support(self):
+        """Shown once, until either button is pressed."""
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.append(Gtk.Label(label=f"{self.app.config['support']['calls']} calls with PhoneDesk",
+                              xalign=0, wrap=True, css_classes=["heading"]))
+        text.append(Gtk.Label(label="If it is useful to you, you can buy me a coffee.",
+                              xalign=0, wrap=True, css_classes=["caption", "dim-label"]))
+        top = Gtk.Box(spacing=12)
+        top.append(Gtk.Image(icon_name="emote-love-symbolic", pixel_size=20))
+        top.append(text)
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        for label, look, then in (("No thanks", "flat", None),
+                                  ("Support", "suggested-action", "app.support")):
+            button = Gtk.Button(label=label, css_classes=[look])
+
+            def pressed(_b, action=then):
+                self.app.support_asked()
+                if action:
+                    self.activate_action(action)
+            button.connect("clicked", pressed)
+            buttons.append(button)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                       css_classes=["card", "support", "support-card"])
+        card.append(top)
+        card.append(buttons)
+        return card
 
     def _person(self, item):
         face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
