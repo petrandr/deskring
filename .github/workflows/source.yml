@@ -85,6 +85,19 @@ jobs:
               rpm/deskring.repo rpm/repodata/repomd.xml{,.asc}; do
             test -s "$file"
           done
+      - name: Save public download links for the website
+        if: steps.build.outputs.ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A transient API failure must not block signed package updates.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+              --jq '{html_url, draft, prerelease, assets: [.assets[] | {name, browser_download_url}]}' \
+              > "$RUNNER_TEMP/release.json" && jq -e '.assets | length > 0' "$RUNNER_TEMP/release.json" >/dev/null; then
+            cp "$RUNNER_TEMP/release.json" site/release.json
+          else
+            echo "::warning::Download links will use the GitHub API fallback"
+          fi
       - uses: actions/upload-pages-artifact@v5
         if: steps.build.outputs.ready
         with:
