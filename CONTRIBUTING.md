@@ -29,14 +29,23 @@ settings. Type in the terminal: `ring` for an incoming call, `pickup` when you h
 
 ## Run it with your phone
 
-Quit an installed Deskring first: only one can run at a time. The two share their settings.
-
 ```bash
-./deskring.sh
+./install.sh
 ```
 
-After a change, quit it from its menu and start it again. `./install.sh` adds this copy to the
-app grid, where it takes precedence over the package; `./install.sh --remove` undoes it.
+This adds **Deskring Dev** to your apps: the yellow one, next to a Deskring that you installed
+from a package. It runs straight from this folder. After a change, quit it from its menu and open
+it again. `./deskring.sh` starts the same app from a terminal, where you see its error messages.
+
+- Only one of the two runs at a time, as both would announce every call. Opening Dev closes
+  Deskring, and quitting Dev brings it back in the background. Neither opens while the other
+  is in a call.
+- Dev has settings, a passcode and recordings of its own, in `~/.config/deskring-dev` and
+  `~/.local/share/deskring-dev`. For phone notifications, pair it once more.
+- The Bluetooth pairing is the computer's, so both use it, and resetting Dev removes it for both.
+- Dev has no "Start at login".
+
+`./install.sh --remove` takes it out of your apps again.
 
 **On Ubuntu 24.04**, install [the package](README.md#install) once, even if you will run from
 the source: it brings oFono and its settings, without which calls do not work.
@@ -71,6 +80,7 @@ They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second 
 | `deskring/app.py` | The application: brings everything below together |
 | `deskring/mainwindow.py`, `homepage.py`, `messagespage.py`, `notifications.py`, `recordingspage.py` | The main window and its pages |
 | `deskring/callwindow.py`, `setup.py`, `preferences.py`, `connection.py`, `lockpage.py` | The other windows |
+| `deskring/edition.py` | Deskring or Deskring Dev, and switching between them |
 | `deskring/telephony.py` | Calls, through PipeWire's `org.pipewire.Telephony` |
 | `deskring/ofono.py`, `compat.py` | What Ubuntu 24.04 needs instead: calls through oFono, and stand-ins for newer GTK |
 | `deskring/bluetooth.py`, `phones.py` | Finding, pairing and connecting the phone (BlueZ) |

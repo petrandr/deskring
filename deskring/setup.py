@@ -3,6 +3,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from .compat import wrap_box
 from .connect import ConnectPanel
+from .edition import DEV, NAME
 from .notifications import PairPanel
 from .passcode import MIN_LENGTH
 from .radar import Radar
@@ -25,7 +26,7 @@ class SetupPage(Adw.Bin):
         self.phone = ConnectPanel(app)
         self.notifications = PairPanel(app)
         self.steps = [
-            ("look", "Welcome to Deskring", "How should it look?", self._look()),
+            ("look", f"Welcome to {NAME}", "How should it look?", self._look()),
             ("name", "What should we call you?", "Only used to greet you on this computer",
              self._name()),
             ("phone", "Connect your phone", "For calls, contacts and recent calls",
@@ -99,7 +100,7 @@ class SetupPage(Adw.Bin):
         panel = {"phone": self.phone, "notifications": self.notifications}.get(name)
         skip = bool(panel and not panel.done)
         self.next.set_label("Skip for now" if skip else
-                            "Open Deskring" if name == "ready" else "Continue")
+                            f"Open {NAME}" if name == "ready" else "Continue")
         self.next.set_css_classes(["pill", "flat" if skip else "suggested-action"])
         self.back.set_opacity(1 if self.step else 0)
         self.back.set_sensitive(self.step > 0)
@@ -161,7 +162,8 @@ class SetupPage(Adw.Bin):
         self.problem = Gtk.Label(css_classes=["error"], visible=False)
         start = Adw.PreferencesGroup()
         self.autostart = Adw.SwitchRow(title="Start at login",
-                                       subtitle="So that you never miss a call")
+                                       subtitle="So that you never miss a call",
+                                       visible=not DEV)
         start.add(self.autostart)
         for child in (lock, self.problem, start):
             box.append(child)

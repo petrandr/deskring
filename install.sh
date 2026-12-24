@@ -1,33 +1,46 @@
 #!/bin/sh
-# Adds this copy of Deskring to the user's app grid, without the .deb package. Undo with: ./install.sh --remove
-set -e
+# Adds this copy of the source to the user's apps as Deskring Dev, next to an installed
+# Deskring. Undo with: ./install.sh --remove
+set -eu
 here=$(dirname "$(readlink -f "$0")")
-id=io.github.petrandr.Deskring
+stable=io.github.petrandr.Deskring
+id=$stable.Devel
 share=${XDG_DATA_HOME:-$HOME/.local/share}
-entry=$share/applications/$id.desktop
-wireplumber=${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber
-icon=$share/icons/hicolor/scalable/apps/$id.svg
-if [ "$1" = --remove ]; then
-    rm -f "$entry" "$icon" "$wireplumber/wireplumber.conf.d/51-deskring.conf" \
-        "$wireplumber/bluetooth.lua.d/51-deskring.lua" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+apps=$share/applications
+icons=$share/icons/hicolor/scalable/apps
+
+# Earlier, this script added the source as Deskring itself, hiding an installed one.
+if grep -qs '/deskring.sh"' "$apps/$stable.desktop"; then
+    rm -f "${apps:?}/${stable:?}.desktop" "${icons:?}/${stable:?}.svg"
+fi
+if [ "${1:-}" = --remove ]; then
+    rm -f "${apps:?}/${id:?}.desktop" "${icons:?}/${id:?}.svg"
+    if [ ! -e /usr/share/deskring ]; then  # an installed Deskring uses it too
+        rm -f "${config:?}/wireplumber/wireplumber.conf.d/51-deskring.conf" \
+            "${config:?}/wireplumber/bluetooth.lua.d/51-deskring.lua"
+    fi
+    update-desktop-database "$apps" 2>/dev/null || true
+    echo "Removed. Its settings are still in $config/deskring-dev and $share/deskring-dev."
     exit
 fi
-mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
-# From when it was called PhoneDesk, before 1.2.0
-former=local.phonedesk.PhoneDesk
-rm -f "$share/applications/$former.desktop" "$share/icons/hicolor/scalable/apps/$former.svg"
-for rule in wireplumber.conf.d/51-%s.conf bluetooth.lua.d/51-%s.lua; do
-    from=$wireplumber/$(printf "$rule" phonedesk)
-    to=$wireplumber/$(printf "$rule" deskring)
-    if [ -e "$from" ] && [ ! -e "$to" ]; then mv "$from" "$to"; fi
-done
-cp "$here/data/icon.svg" "$icon"
-sed "s|^Exec=.*|Exec=\"$here/deskring.sh\" %u|" "$here/data/$id.desktop" > "$entry"
-update-desktop-database "$share/applications" 2>/dev/null || true
+mkdir -p "$apps" "$icons"
+cp "$here/data/icon-dev.svg" "$icons/$id.svg"
+cat > "$apps/$id.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Deskring Dev
+Comment=Deskring from the source, for developing it
+Exec="$here/deskring.sh"
+Icon=$id
+Categories=Network;Telephony;
+StartupWMClass=$id
+END
+update-desktop-database "$apps" 2>/dev/null || true
 
-mic=$(cd "$here" && /usr/bin/python3 -m deskring.pipewire "${XDG_CONFIG_HOME:-$HOME/.config}")
+mic=$(cd "$here" && /usr/bin/python3 -m deskring.pipewire "$config")
 if [ -n "$mic" ]; then
     echo "Calls will use the microphone $mic."
     echo "Log out and in, or run: systemctl --user restart wireplumber"
 fi
-echo "Installed. Open Deskring from the app grid."
+echo "Installed. Open Deskring Dev from your apps. To load changes, quit it and open it again."

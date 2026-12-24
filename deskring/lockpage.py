@@ -1,10 +1,7 @@
 """The page shown instead of the app while it is locked."""
-import os
-
 from gi.repository import Adw, GLib, Gtk
 
-ICON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                    "data", "icon.svg")
+from .edition import ICON, NAME
 
 
 class LockPage(Adw.Bin):
@@ -22,7 +19,7 @@ class LockPage(Adw.Bin):
         for child in (self.entry, self.message, self.button):
             box.append(child)
         icon = Gtk.Image(file=ICON, pixel_size=88, margin_bottom=8)
-        title = Gtk.Label(label="Deskring is locked", css_classes=["lock-title"])
+        title = Gtk.Label(label=f"{NAME} is locked", css_classes=["lock-title"])
         text = Gtk.Label(label="Incoming calls still come through", margin_bottom=16,
                          css_classes=["dim-label"])
         for child in (text, title, icon):

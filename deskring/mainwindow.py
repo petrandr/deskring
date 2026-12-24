@@ -12,6 +12,7 @@ from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
 from .radar import Radar
 from .quiet import MORNING
+from .edition import NAME
 from .reminders import reminder_menu, time_text
 from .recordingspage import RecordingsPage
 from .setup import SetupPage
@@ -85,7 +86,7 @@ def contact_items(book):
 
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Deskring", default_width=860,
+        super().__init__(application=app, title=NAME, default_width=860,
                          default_height=640, width_request=360, height_request=480,
                          hide_on_close=True)
         self.app = app
@@ -274,7 +275,7 @@ class MainWindow(Adw.ApplicationWindow):
             halign=Gtk.Align.START, css_classes=["flat", "support-line"])
         content.append(self.support_line)
         view = Adw.ToolbarView(content=content)
-        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="Deskring"))
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=NAME))
         header.pack_end(self._menu_button(primary=True))
         header.pack_start(self._quiet_button())
         view.add_top_bar(header)

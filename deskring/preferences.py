@@ -1,5 +1,7 @@
 from gi.repository import Adw, GLib, GObject, Gtk
 
+from .edition import DEV, NAME, OTHER_NAME
+
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))
 
@@ -124,8 +126,9 @@ class ResetDialog(Adw.AlertDialog):
         phones = " and ".join(p.name for p in app.phones.paired)
         recordings = len(app.recordings.all())
         super().__init__(
-            heading="Reset Deskring?",
-            body=(f"{phones} will be disconnected and forgotten in this computer's Bluetooth. "
+            heading=f"Reset {NAME}?",
+            body=(f"{phones} will be disconnected and forgotten in this computer's Bluetooth"
+                  + (f", so {OTHER_NAME} loses it too. " if DEV else ". ")
                   if phones else "")
             + "Notifications are unpaired, and your preferences, passcode and Start at login "
             "are cleared. Nothing on the phone is deleted."
@@ -190,7 +193,8 @@ class Preferences(Adw.PreferencesDialog):
                  app.config["echo-cancel"], lambda on: app.set_option("echo-cancel", on)),
                 ("Keypad sounds", "", app.config["key-sounds"],
                  lambda on: app.set_option("key-sounds", on))):
-            general.add(self._switch(title, subtitle, value, changed))
+            if title != "Start at login" or not DEV:
+                general.add(self._switch(title, subtitle, value, changed))
 
         quiet = Adw.PreferencesGroup(
             title="Do not disturb", description="No ringing, windows or banners from Deskring. "
@@ -287,7 +291,7 @@ class Preferences(Adw.PreferencesDialog):
         security.add(self.after)
         reset = Adw.PreferencesGroup()
         page.add(reset)
-        row = Adw.ActionRow(title="Reset Deskring",
+        row = Adw.ActionRow(title=f"Reset {NAME}",
                             subtitle="Forgets the phone and all settings, and deletes recordings")
         button = Gtk.Button(label="Reset…", valign=Gtk.Align.CENTER,
                             css_classes=["destructive-action"])

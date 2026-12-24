@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 python3 -W ignore -m unittest tests/test_compat.py & compat=$!
 python3 -W ignore -m unittest tests/test_echo.py & echo=$!
+python3 -W ignore -m unittest tests/test_edition.py & edition=$!
 python3 -W ignore -m unittest tests/test_formerly.py & formerly=$!
 python3 -W ignore -m unittest tests/test_headphones.py & headphones=$!
 python3 -W ignore -m unittest tests/test_link.py & link=$!
@@ -21,6 +22,7 @@ wait $report || result=1
 wait $tray || result=1
 wait $compat || result=1
 wait $echo || result=1
+wait $edition || result=1
 wait $formerly || result=1
 wait $headphones || result=1
 wait $link || result=1

@@ -23,6 +23,8 @@ from .link import PhoneLink  # noqa: E402
 from .mainwindow import MainWindow  # noqa: E402
 from .notifications import PairPanel  # noqa: E402
 from . import headphones, pipewire  # noqa: E402
+from .edition import (APP_ID, DEV, FOLDER, HERE, ICON, LAUNCHER, NAME,  # noqa: E402
+                      OTHER_ID, STARTING, ask_to_quit, bring_back, take_over)
 from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .formerly import move_over  # noqa: E402
 from .ofono import phone_service  # noqa: E402
@@ -41,10 +43,6 @@ from .support import Talks, counted, is_time  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
 from .tray import Tray  # noqa: E402
 
-APP_ID = "io.github.petrandr.Deskring"
-HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAUNCHER = os.path.join(HERE, "deskring.sh")
-ICON = os.path.join(HERE, "data", "icon.svg")
 DONATIONS = "https://ko-fi.com/petrosandreou"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
@@ -83,9 +81,10 @@ class App(Adw.Application):
         self.testing = os.environ.get("DESKRING_TEST") == "1"
         self.autostart_path = os.path.join(
             GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
-        if move_over("deskring", GLib.get_user_config_dir(), GLib.get_user_data_dir()):
+        self.took_over = False  # Dev did, so the other Deskring comes back afterwards
+        if not DEV and move_over("deskring", GLib.get_user_config_dir(), GLib.get_user_data_dir()):
             self.set_autostart(True)
-        self.config_path = os.path.join(GLib.get_user_config_dir(), "deskring", "config.json")
+        self.config_path = os.path.join(GLib.get_user_config_dir(), FOLDER, "config.json")
         self.config = dict(DEFAULTS)
         try:
             with open(self.config_path) as f:
@@ -95,7 +94,7 @@ class App(Adw.Application):
         except (OSError, ValueError, TypeError):
             pass
         self.passcode = Passcode(
-            os.path.join(GLib.get_user_config_dir(), "deskring", "passcode.json"))
+            os.path.join(GLib.get_user_config_dir(), FOLDER, "passcode.json"))
         self.locked = self.passcode.is_set
         self.last_used = 0
         self.link_peer = None
@@ -134,7 +133,7 @@ class App(Adw.Application):
 
         self.book = ContactBook()
         try:  # earlier versions saved contacts, unencrypted
-            os.unlink(os.path.join(GLib.get_user_data_dir(), "deskring", "contacts.json"))
+            os.unlink(os.path.join(GLib.get_user_data_dir(), FOLDER, "contacts.json"))
         except OSError:
             pass
         self.tracker = CallTracker()
@@ -142,7 +141,7 @@ class App(Adw.Application):
         self.sound = Sound(enabled=not self.testing)
         self.echo = EchoCanceller()
         self.recordings = Recordings(
-            os.path.join(GLib.get_user_data_dir(), "deskring", "recordings"))
+            os.path.join(GLib.get_user_data_dir(), FOLDER, "recordings"))
         self.recorder = Recorder(silence if self.testing else pw_record)
         self.recorder.connect("failed", self._recorder_failed)
         self.recorder.connect("quiet", lambda _r, side: self.tell(
@@ -150,7 +149,7 @@ class App(Adw.Application):
             else "Your microphone is not being recorded"))
         self.recorded = self.recorded_call = None  # the recording being made, and its call
         self.report = Reporter(silence if self.testing else pw_record, link=not self.testing)
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._quit)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._step_aside)
         system = None if self.testing else Gio.bus_get_sync(Gio.BusType.SYSTEM)
         self.phones = Phones(system, self.config["media-sound"])
         self.bluetooth = Bluetooth(system)
@@ -160,10 +159,10 @@ class App(Adw.Application):
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.telephony = phone_service(session, system)
         self.players = Players(session)
-        self.tray = Tray(session, APP_ID, "Deskring", ICON, self.window_present)
+        self.tray = Tray(session, APP_ID, NAME, ICON, self.window_present)
         self.link = PhoneLink(
-            os.path.join(GLib.get_user_data_dir(), "deskring", "link"),
-            f"Deskring {socket.gethostname()}")
+            os.path.join(GLib.get_user_data_dir(), FOLDER, "link"),
+            f"{NAME} {socket.gethostname()}")
         self.messages = Messages(None if self.testing else session,
                                  busy=lambda: bool(self.telephony.calls))
         self._actions()
@@ -182,6 +181,11 @@ class App(Adw.Application):
         self.link.connect("changed", self._link_changed)
         self.link.connect("notification", self._notified)
         self.link.connect("removed", lambda _l, key: self._remove_notification(key))
+        if DEV:
+            self.started = time.monotonic()
+            Gio.bus_watch_name_on_connection(
+                session, OTHER_ID, Gio.BusNameWatcherFlags.NONE,
+                lambda *_: self._other_appeared(session), None)
         GLib.timeout_add_seconds(RECONNECT_SECONDS, self._reconnect)
         for desktop in SCREEN_LOCKS:
             session.signal_subscribe(
@@ -216,6 +220,8 @@ class App(Adw.Application):
             action.connect("activate", lambda _a, value: run(*([value.unpack()] if kind else [])))
             self.add_action(action)
         add("quit", self._quit)
+        if DEV:
+            add("step-aside", self._step_aside)
         add("sync", self._refresh)
         add("support", self._support)
         add("donate", self._donate)
@@ -350,7 +356,7 @@ class App(Adw.Application):
         return os.path.exists(self.autostart_path)
 
     def set_autostart(self, on):
-        if on:
+        if on and not DEV:  # it would take over from the installed one at every login
             os.makedirs(os.path.dirname(self.autostart_path), exist_ok=True)
             with open(self.autostart_path, "w") as f:
                 f.write("[Desktop Entry]\nType=Application\nName=Deskring\n"
@@ -414,6 +420,20 @@ class App(Adw.Application):
         self.players.resume(at_once=True)
         self.quit()
 
+    def _step_aside(self):
+        """For the other Deskring, or because the session ends."""
+        self.took_over = False
+        self._quit()
+
+    def _other_appeared(self, session):
+        """An installed Deskring from before there was Dev does not ask it to step aside.
+        And if both were started at once, the user wants Dev."""
+        if self.telephony.calls or time.monotonic() - self.started < STARTING:
+            self.took_over = True
+            ask_to_quit(session, OTHER_ID)
+        else:
+            self._step_aside()
+
     def window_present(self):
         self.window.present()
         if self.locked:
@@ -431,7 +451,7 @@ class App(Adw.Application):
         if self.window.is_visible():
             self.window.toast(text)
         else:
-            note = Gio.Notification.new("Deskring")
+            note = Gio.Notification.new(NAME)
             note.set_body(text)
             self.send_notification("problem", note)
 
@@ -1143,7 +1163,7 @@ class App(Adw.Application):
             items.append(("Show call", self.call_window.present))
         if self.recorded:
             items.append(("Stop recording", self.stop_recording))
-        items.append(("Open Deskring", self.window_present))
+        items.append((f"Open {NAME}", self.window_present))
         favorites = [] if self.locked or calls else self.window.favorite_people()
         if favorites:
             items.append(("Favorites", [line for p in favorites
@@ -1230,5 +1250,17 @@ class App(Adw.Application):
 
 
 def main():
-    GLib.set_application_name("Deskring")
-    return App().run(sys.argv)
+    GLib.set_application_name(NAME)
+    testing = os.environ.get("DESKRING_TEST") == "1"
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    took_over = take_over(session, lambda: phone_service(
+        session, None if testing else Gio.bus_get_sync(Gio.BusType.SYSTEM)))
+    if took_over is None:
+        return 1
+    app = App()
+    app.took_over = took_over
+    try:
+        return app.run(sys.argv)
+    finally:
+        if DEV and app.took_over:
+            bring_back()
