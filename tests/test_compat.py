@@ -9,7 +9,7 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk  # noqa: E402
-from deskring.compat import old_style  # noqa: E402
+from deskring.compat import icon_theme, old_style  # noqa: E402
 
 
 class OldStyleTest(unittest.TestCase):
@@ -35,6 +35,14 @@ class OldStyleTest(unittest.TestCase):
             provider.connect("parsing-error", lambda _p, _s, e: errors.append(e.message))
             provider.load_from_string(css)
             self.assertEqual(errors, [])
+
+
+class IconThemeTest(unittest.TestCase):
+    def test_only_complete_themes_stay(self):
+        for name in ("Adwaita", "Yaru", "Yaru-dark"):
+            self.assertEqual(icon_theme(name), name)
+        for name in ("breeze", "hicolor", "", None):
+            self.assertEqual(icon_theme(name), "Adwaita")
 
 
 if __name__ == "__main__":

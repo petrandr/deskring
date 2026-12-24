@@ -14,7 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .bluetooth import Bluetooth  # noqa: E402
 from .callwindow import CallWindow  # noqa: E402
-from .compat import load_style  # noqa: E402
+from .compat import icon_theme, load_style  # noqa: E402
 from .connect import ConnectPanel, PanelDialog  # noqa: E402
 from .connection import ConnectionDialog  # noqa: E402
 from .contacts import ContactBook, HistoryEntry, clean_number, number_key, sync  # noqa: E402
@@ -123,7 +123,10 @@ class App(Adw.Application):
         load_style(css, os.path.join(HERE, "data", "style.css"),
                    Adw.StyleManager.get_default())
         # A field that gets the focus back must not select a half-written message.
-        Gtk.Settings.get_default().set_property("gtk-entry-select-on-focus", False)
+        settings = Gtk.Settings.get_default()
+        settings.set_property("gtk-entry-select-on-focus", False)
+        settings.set_property("gtk-icon-theme-name",
+                              icon_theme(settings.get_property("gtk-icon-theme-name")))
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 

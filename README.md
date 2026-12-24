@@ -90,7 +90,20 @@ phone have been tried on Ubuntu only**. If you try one, please
 | Arch, Manjaro | `deskring-VERSION-1-any.pkg.tar.zst` | `sudo pacman -U ./FILE` |
 
 Others need PipeWire 1.4, WirePlumber 0.5, GTK 4.18 and libadwaita 1.7 or newer. On plain
-GNOME, the panel icon needs the AppIndicator extension; calls work without it.
+GNOME, the panel icon needs the AppIndicator extension; calls work without it. openSUSE does
+not package that one, so get it from [GNOME Extensions](https://extensions.gnome.org).
+
+**Arch** leaves Bluetooth off until you turn it on:
+
+```bash
+sudo systemctl enable --now bluetooth
+```
+
+**openSUSE's firewall** blocks phone notifications until you let them in:
+
+```bash
+sudo firewall-cmd --permanent --add-service=kdeconnect && sudo firewall-cmd --reload
+```
 
 ### Good to know
 

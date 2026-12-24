@@ -1,5 +1,5 @@
 """What Ubuntu 24.04's GTK 4.14 and libadwaita 1.5 do not have yet. With newer ones, all of
-this is theirs."""
+this is theirs. And, at the end, what other desktops do not have."""
 import re
 
 from gi.repository import Adw, GObject, Gtk
@@ -163,3 +163,9 @@ def choice(options, active, **properties):
             group.add_choice(name, label)
     group.set_active_name(active)
     return group
+
+
+def icon_theme(name):
+    """The icon theme to use where the desktop asks for "name". Others, such as KDE's
+    Breeze, lack some of the icons that Deskring shows."""
+    return name if (name or "").startswith(("Adwaita", "Yaru")) else "Adwaita"
