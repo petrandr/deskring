@@ -1,6 +1,6 @@
 # Maintainer: Petros Andreou <petrandr@users.noreply.github.com>
 pkgname=deskring
-pkgver=1.2.0
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Handle your Android phone's calls and notifications"
 arch=(any)

@@ -80,7 +80,7 @@ Keep Deskring running to be told about calls. Closing the window is fine; **Quit
 Preferences > Start at login starts it by itself. The [guide](docs/guide.md) explains the rest.
 
 **Update** by installing a newer file the same way. **Remove** it like any other package, for
-example with `sudo apt remove deskring`. Coming from PhoneDesk, its name before 1.2.0?
+example with `sudo apt remove deskring`. Coming from PhoneDesk, its former name?
 Installing Deskring replaces it, and your settings move over at the first start.
 
 ### Notes for some systems

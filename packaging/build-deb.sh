@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds dist/deskring_VERSION_all.deb, for Ubuntu 26.04 and Debian 13:
-#     packaging/build-deb.sh 1.0.0
-# For Ubuntu 24.04, with oFono for the calls:  packaging/build-deb.sh 1.0.0 24.04
+#     packaging/build-deb.sh 0.1.0
+# For Ubuntu 24.04, with oFono for the calls:  packaging/build-deb.sh 0.1.0 24.04
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
 version=${1:?usage: packaging/build-deb.sh VERSION [24.04]}

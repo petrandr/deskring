@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds dist/deskring-VERSION-1.noarch.rpm, for Fedora and openSUSE:
-#     packaging/build-rpm.sh 1.0.0
+#     packaging/build-rpm.sh 0.1.0
 # Needs rpmbuild (Fedora: rpm-build).
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."

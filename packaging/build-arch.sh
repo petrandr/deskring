@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds dist/deskring-VERSION-1-any.pkg.tar.zst, for Arch Linux and Manjaro, from this copy:
-#     packaging/build-arch.sh 1.0.0
+#     packaging/build-arch.sh 0.1.0
 # Needs makepkg (base-devel), which does not run as root.
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."

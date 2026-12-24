@@ -1,4 +1,4 @@
-"""Deskring was called PhoneDesk before version 1.2.0. What that kept moves over once."""
+"""Deskring was called PhoneDesk at first. What that kept moves over once."""
 import os
 import time
 
