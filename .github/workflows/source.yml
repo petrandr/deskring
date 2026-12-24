@@ -1,0 +1,61 @@
+# After a release, puts its packages into the source that apt, dnf and zypper update from.
+# It is on GitHub Pages. Without the secret SOURCE_KEY (see CONTRIBUTING.md) nothing happens.
+name: Package source
+on:
+  workflow_run:
+    workflows: [Build and release]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: pages
+
+jobs:
+  source:
+    # The branch of a tag's run is the tag. Not for pull requests, whatever their branch is called.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the source
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+        run: |
+          if [ -z "$SOURCE_KEY" ]; then
+            echo "::notice::There is no SOURCE_KEY, so there is no package source"
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y apt-utils createrepo-c gpg
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$SOURCE_KEY" | gpg --batch --import
+          # Older ones too, for who has not looked for updates since
+          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 3 \
+                       --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" --dir packages --pattern '*.deb' --pattern '*.rpm'
+          done
+          packaging/build-source.sh packages site \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          rm -rf "${GNUPGHOME:?}"
+          echo "ready=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.build.outputs.ready
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deploy
+        if: steps.build.outputs.ready

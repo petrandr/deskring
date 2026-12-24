@@ -113,3 +113,7 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 Versions go up by one at the end: 0.1.0, 0.1.1, 0.1.2 and so on.
+
+After that, `.github/workflows/source.yml` puts the packages of the last three releases into the
+source for apt, dnf and zypper on GitHub Pages (`packaging/build-source.sh`). It is signed with the
+secret `SOURCE_KEY`, which `packaging/make-source-key.sh` makes once for the project.
