@@ -80,6 +80,11 @@ jobs:
             install -m 0644 -- "$file" "../../site/$file"
           done
           cd ../../site
+          # A browser may have the previous script cached when it gets new HTML.
+          # Keep site.js for older pages and use a content-specific name for new ones.
+          script="site.$(sha256sum site.js | cut -c1-16).js"
+          cp site.js "$script"
+          sed -i "s|src=\"site\.js\"|src=\"$script\"|g" index.html
           for file in index.html home-light.png incoming.png deskring.asc \
               apt/deskring{,-ubuntu24.04}.sources apt/dists/{stable,ubuntu24.04}/InRelease \
               rpm/deskring.repo rpm/repodata/repomd.xml{,.asc}; do
