@@ -1,4 +1,5 @@
-"""Client for PipeWire's Bluetooth telephony service (org.pipewire.Telephony)."""
+"""Client for PipeWire's Bluetooth telephony service (org.pipewire.Telephony).
+ofono.py has the one for older versions of Ubuntu."""
 from gi.repository import Gio, GLib, GObject
 
 from .errors import error_text
@@ -12,6 +13,8 @@ MANAGER = "org.freedesktop.DBus.ObjectManager"
 
 
 class Telephony(GObject.Object):
+    # The service, and its interfaces for one call and for a phone
+    NAME, CALL, GATEWAY = NAME, CALL, AG
     __gsignals__ = {
         "changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
         "failed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
@@ -25,10 +28,10 @@ class Telephony(GObject.Object):
         self.calls = []
         self._busy = self._dirty = False
         self._epoch = 0
-        bus.signal_subscribe(NAME, None, None, None, None,
+        bus.signal_subscribe(self.NAME, None, None, None, None,
                              Gio.DBusSignalFlags.NONE, lambda *_: self.refresh())
         Gio.bus_watch_name_on_connection(
-            bus, NAME, Gio.BusNameWatcherFlags.NONE,
+            bus, self.NAME, Gio.BusNameWatcherFlags.NONE,
             lambda *_: self._appeared(), lambda *_: self._vanished())
 
     def _appeared(self):
@@ -48,7 +51,21 @@ class Telephony(GObject.Object):
             self._dirty = True
             return
         self._busy, self._dirty = True, False
-        epoch, found = self._epoch, {}
+        epoch = self._epoch
+
+        def done(gateways, calls):
+            if epoch != self._epoch:
+                return
+            self._busy = False
+            if self._dirty:
+                return self.refresh()
+            self.gateways, self.calls = gateways, calls
+            self.emit("changed")
+        self._read(done)
+
+    def _read(self, done):
+        """Calls done({gateway path: Bluetooth address}, [Call])."""
+        found = {}
 
         def got_root(objects):
             found.update(objects)
@@ -67,29 +84,24 @@ class Telephony(GObject.Object):
                 self._objects(path, got_calls)
 
         def finish():
-            if epoch != self._epoch:
-                return
-            self._busy = False
-            if self._dirty:
-                return self.refresh()
-            self.gateways = {p: i[AG].get("Address", "")
-                             for p, i in found.items() if AG in i}
-            self.calls = [
-                Call(p, p.rsplit("/", 1)[0], i[CALL].get("LineIdentification", ""),
-                     i[CALL].get("Name", ""), i[CALL].get("State", ""))
-                for p, i in sorted(found.items()) if CALL in i]
-            self.emit("changed")
+            done({p: i[AG].get("Address", "") for p, i in found.items() if AG in i},
+                 [Call(p, p.rsplit("/", 1)[0], i[CALL].get("LineIdentification", ""),
+                       i[CALL].get("Name", ""), i[CALL].get("State", ""))
+                  for p, i in sorted(found.items()) if CALL in i])
 
         self._objects(ROOT, got_root)
 
     def _objects(self, path, callback):
+        self._ask(path, MANAGER, "GetManagedObjects", callback, {})
+
+    def _ask(self, path, iface, method, callback, nothing):
         def done(bus, result):
             try:
-                objects = bus.call_finish(result).unpack()[0]
+                value = bus.call_finish(result).unpack()[0]
             except GLib.Error:
-                objects = {}  # it went away between the signal and this read
-            callback(objects)
-        self.bus.call(NAME, path, MANAGER, "GetManagedObjects", None, None,
+                value = nothing  # it went away between the signal and this read
+            callback(value)
+        self.bus.call(self.NAME, path, iface, method, None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 5000, None, done)
 
     def _do(self, path, iface, method, args=None, on_error=None):
@@ -101,26 +113,29 @@ class Telephony(GObject.Object):
                     on_error()
                 self.emit("failed", error_text(error))
             self.refresh()
-        self.bus.call(NAME, path, iface, method, args, None,
+        self.bus.call(self.NAME, path, iface, method, args, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 15000, None, done)
 
     def dial(self, number):
         if not self.gateways:
             return self.emit("failed", "Your phone is not connected")
-        self._do(next(iter(self.gateways)), AG, "Dial", GLib.Variant("(s)", (number,)))
+        self._do(next(iter(self.gateways)), self.GATEWAY, "Dial", self._dial(number))
+
+    def _dial(self, number):
+        return GLib.Variant("(s)", (number,))
 
     def answer(self, call):
         if call.state == "waiting":  # keep the current call, on hold
-            self._do(call.gateway, AG, "HoldAndAnswer")
+            self._do(call.gateway, self.GATEWAY, "HoldAndAnswer")
         else:
-            self._do(call.path, CALL, "Answer")
+            self._do(call.path, self.CALL, "Answer")
 
     def hang_up(self, call, on_error=None):
-        self._do(call.path, CALL, "Hangup", on_error=on_error)
+        self._do(call.path, self.CALL, "Hangup", on_error=on_error)
 
     def swap(self, call):
         """Hold the active call, or resume the held one."""
-        self._do(call.gateway, AG, "SwapCalls")
+        self._do(call.gateway, self.GATEWAY, "SwapCalls")
 
     def send_tone(self, call, tone):
-        self._do(call.gateway, AG, "SendTones", GLib.Variant("(s)", (tone,)))
+        self._do(call.gateway, self.GATEWAY, "SendTones", GLib.Variant("(s)", (tone,)))

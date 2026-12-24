@@ -143,6 +143,10 @@ class MicrophoneRuleTest(unittest.TestCase):
             with open(path) as f:
                 self.assertIn('target.object = "alsa_input.pci"', f.read())
             self.assertEqual(pipewire.set_up_microphone(folder), "")
+            with mock.patch("phonedesk.pipewire.version", return_value=(1, 0)):
+                self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
+            with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-phonedesk.lua")) as f:
+                self.assertIn('["target.object"] = "alsa_input.pci"', f.read())
 
 
 class PasscodeTest(unittest.TestCase):

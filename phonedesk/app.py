@@ -23,6 +23,7 @@ from .mainwindow import MainWindow  # noqa: E402
 from .notifications import PairPanel  # noqa: E402
 from . import headphones, pipewire  # noqa: E402
 from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
+from .ofono import phone_service  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .messages import Messages, can_reply, conversation_key  # noqa: E402
 from .players import Players  # noqa: E402
@@ -32,7 +33,6 @@ from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .sound import Sound  # noqa: E402
-from .telephony import Telephony  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
 from .tray import Tray  # noqa: E402
 
@@ -148,7 +148,7 @@ class App(Adw.Application):
         self.bluetooth.connect("lost", lambda _b, phone: self.phones.lost(phone))
         self.bluetooth.listen(lambda: self.phones.paired)
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
-        self.telephony = Telephony(session)
+        self.telephony = phone_service(session, system)
         self.players = Players(session)
         self.tray = Tray(session, APP_ID, "PhoneDesk", ICON, self.window_present)
         self.link = PhoneLink(

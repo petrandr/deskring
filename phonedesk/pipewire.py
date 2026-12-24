@@ -2,8 +2,10 @@
 `python3 -m phonedesk.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
 from collections import Counter
 from dataclasses import dataclass, field
+import functools
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -18,6 +20,30 @@ MICROPHONE_RULE = """monitor.bluez.rules = [
   }
 ]
 """
+
+# The same for WirePlumber 0.4, of Ubuntu 24.04.
+OLD_MICROPHONE_RULE = """table.insert(bluez_monitor.rules, {
+  matches = {
+    {
+      { "api.bluez5.profile", "=", "headset-audio-gateway" },
+      { "factory.name", "=", "api.bluez5.sco.sink" },
+    },
+  },
+  apply_properties = { ["target.object"] = %s },
+})
+"""
+
+
+@functools.cache
+def version():
+    """(1, 6) for PipeWire 1.6.2. If it cannot be told, one that has everything."""
+    try:
+        text = subprocess.run(["pipewire", "--version"], capture_output=True, text=True,
+                              timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        text = ""
+    found = re.search(r"Linked with libpipewire (\d+)\.(\d+)", text)
+    return tuple(map(int, found.groups())) if found else (99, 0)
 
 
 @dataclass(frozen=True)
@@ -161,14 +187,16 @@ def set_up_microphone(config_dir):
     Taking the microphone of a Bluetooth headset would need a second voice link next to
     the phone's, which one adapter may not carry: on Intel's 8087:0a2b both went silent
     ("corrupted SCO packet" in the kernel log)."""
-    path = os.path.join(config_dir, "wireplumber", "wireplumber.conf.d", "51-phonedesk.conf")
+    file, rule = ("wireplumber.conf.d/51-phonedesk.conf", MICROPHONE_RULE) \
+        if version() >= (1, 4) else ("bluetooth.lua.d/51-phonedesk.lua", OLD_MICROPHONE_RULE)
+    path = os.path.join(config_dir, "wireplumber", file)
     if os.path.exists(path):
         return ""
     name = next((d.name for d in read(dump()).microphones if not d.bluetooth), "")
     if name:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
-            f.write(MICROPHONE_RULE % json.dumps(name))
+            f.write(rule % json.dumps(name))
     return name
 
 

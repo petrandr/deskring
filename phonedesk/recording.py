@@ -14,6 +14,8 @@ import time
 
 from gi.repository import GLib, GObject
 
+from .pipewire import version
+
 RATE = 16000  # what a hands-free call carries at best
 FRAME = 4     # two 16-bit channels
 POLL_MS = 200
@@ -35,8 +37,9 @@ def node_name(side):
 
 def pw_record(side):
     """Captures nothing until it is linked. setpriv: it must not outlive the app."""
-    return ["setpriv", "--pdeathsig", "TERM", "pw-record", "--raw", "--format", "s16",
-            "--rate", str(RATE), "--channels", "2", "--target", "0", "--latency", "none",
+    # Before 1.4 there is no --raw: "-" alone gives raw samples.
+    raw = ["--raw"] if version() >= (1, 4) else []
+    return ["setpriv", "--pdeathsig", "TERM", "pw-record", *raw, "--format", "s16", "--rate", str(RATE), "--channels", "2", "--target", "0", "--latency", "none",
             "-P", "{ node.name = %s, node.description = \"PhoneDesk recording\" }"
             % node_name(side), "-"]
 

@@ -5,10 +5,11 @@ here=$(dirname "$(readlink -f "$0")")
 id=local.phonedesk.PhoneDesk
 share=${XDG_DATA_HOME:-$HOME/.local/share}
 entry=$share/applications/$id.desktop
-audio=${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/51-phonedesk.conf
+wireplumber=${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber
 icon=$share/icons/hicolor/scalable/apps/$id.svg
 if [ "$1" = --remove ]; then
-    rm -f "$entry" "$icon" "$audio" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
+    rm -f "$entry" "$icon" "$wireplumber/wireplumber.conf.d/51-phonedesk.conf" \
+        "$wireplumber/bluetooth.lua.d/51-phonedesk.lua" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
     exit
 fi
 mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
