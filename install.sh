@@ -24,15 +24,16 @@ if [ "${1:-}" = --remove ]; then
     echo "Removed. Its settings are still in $config/deskring-dev and $share/deskring-dev."
     exit
 fi
-mkdir -p "$apps" "$icons"
-cp "$here/data/icon-dev.svg" "$icons/$id.svg"
+mkdir -p "$apps"
+rm -f "${icons:?}/${id:?}.svg"  # from an earlier version of this script
+# The icon by its path: GNOME may not see a new one in the icon folders until the next login.
 cat > "$apps/$id.desktop" <<END
 [Desktop Entry]
 Type=Application
 Name=Deskring Dev
 Comment=Deskring from the source, for developing it
 Exec="$here/deskring.sh"
-Icon=$id
+Icon=$here/data/icon-dev.svg
 Categories=Network;Telephony;
 StartupWMClass=$id
 END

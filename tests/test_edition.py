@@ -124,6 +124,9 @@ class EditionTest(unittest.TestCase):
                 return {f for f in os.listdir(apps) if f.endswith(".desktop")}
             write(f'"{ROOT}/deskring.sh" %u')
             self.assertEqual(run(), {edition.DEV_ID + ".desktop"})
+            with open(os.path.join(apps, edition.DEV_ID + ".desktop")) as f:
+                icon = next(line for line in f if line.startswith("Icon=")).strip()[5:]
+            self.assertTrue(os.path.isfile(icon))
             write("deskring %u")  # somebody's own: not touched
             self.assertEqual(run("--remove"), {edition.STABLE_ID + ".desktop"})
 
