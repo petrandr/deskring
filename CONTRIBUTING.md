@@ -1,0 +1,98 @@
+# Developing Deskring
+
+Deskring is plain Python with GTK 4 and libadwaita. Nothing needs compiling, and everything it
+uses comes from Ubuntu's own packages. You need Ubuntu 26.04 or 24.04.
+
+## Set up
+
+```bash
+sudo apt install git python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good glib-networking openssl bluez bluez-obexd pipewire-bin wireplumber libspa-0.2-bluetooth sound-theme-freedesktop
+```
+
+```bash
+git clone https://github.com/petrandr/deskring.git
+```
+
+```bash
+cd deskring
+```
+
+## Try it without a phone
+
+```bash
+dbus-run-session -- python3 tools/demo.py
+```
+
+It has made-up people and settings of its own, and touches neither your phone nor your
+settings. Type in the terminal: `ring` for an incoming call, `pickup` when you have dialed,
+`hangup` to end the call from the other side, `quit`.
+
+## Run it with your phone
+
+Quit an installed Deskring first: only one can run at a time. The two share their settings.
+
+```bash
+./deskring.sh
+```
+
+After a change, quit it from its menu and start it again. `./install.sh` adds this copy to the
+app grid, where it takes precedence over the package; `./install.sh --remove` undoes it.
+
+**On Ubuntu 24.04**, install [the package](README.md#install) once, even if you will run from
+the source: it brings oFono and its settings, without which calls do not work.
+
+## Tests
+
+```bash
+tests/run.sh
+```
+
+They take some ten seconds and need no phone, Bluetooth or sound. A new test file has to be
+added to `tests/run.sh`. GitHub runs them on both Ubuntu versions for every pull request.
+
+## Build the packages
+
+```bash
+packaging/build-deb.sh 1.2.0
+```
+
+```bash
+packaging/build-deb.sh 1.2.0 24.04
+```
+
+They end up in `dist/`. The second one is for Ubuntu 24.04.
+
+## Where things are
+
+| Path | What it does |
+|---|---|
+| `deskring/app.py` | The application: brings everything below together |
+| `deskring/mainwindow.py`, `homepage.py`, `messagespage.py`, `notifications.py`, `recordingspage.py` | The main window and its pages |
+| `deskring/callwindow.py`, `setup.py`, `preferences.py`, `connection.py`, `lockpage.py` | The other windows |
+| `deskring/telephony.py` | Calls, through PipeWire's `org.pipewire.Telephony` |
+| `deskring/ofono.py`, `compat.py` | What Ubuntu 24.04 needs instead: calls through oFono, and stand-ins for newer GTK |
+| `deskring/bluetooth.py`, `phones.py` | Finding, pairing and connecting the phone (BlueZ) |
+| `deskring/contacts.py`, `messages.py` | Contacts, call history and SMS over Bluetooth (obexd) |
+| `deskring/link.py` | Notifications: KDE Connect's protocol |
+| `deskring/pipewire.py`, `echo.py`, `recording.py`, `headphones.py` | Sound during calls |
+| `deskring/tray.py` | The panel icon |
+| `data/` | The icon, stylesheet and app grid entry |
+| `packaging/` | The .deb packages; `24.04/` has the oFono settings |
+| `tests/` | Tests, and stand-ins for the phone (`fake_*.py`) |
+| `tools/demo.py` | The demo above. It also draws the README's screenshots |
+
+## Contributing
+
+Bug reports and pull requests are welcome. For a bug, say which Ubuntu, phone and Deskring
+version you have, what you did and what happened; starting Deskring from a terminal shows
+error messages. Leave out names and phone numbers. For a larger change, open an issue first.
+
+Contributions are under the project's license, the [GPL, version 3](LICENSE).
+
+## Release
+
+A version tag has GitHub build both packages, test them and publish the release:
+
+```bash
+git tag v1.2.0 && git push origin v1.2.0
+```
