@@ -4,6 +4,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
 
 import gi
@@ -36,7 +37,7 @@ from .preferences import Preferences  # noqa: E402
 from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
-from .report import Reporter  # noqa: E402
+from .report import Reporter, app_version  # noqa: E402
 from .reportwindow import ReportDialog  # noqa: E402
 from .sound import Sound  # noqa: E402
 from .support import Talks, counted, is_time  # noqa: E402
@@ -44,6 +45,7 @@ from .tracker import CallTracker  # noqa: E402
 from .tray import Tray  # noqa: E402
 
 DONATIONS = "https://ko-fi.com/petrosandreou"
+SOURCE = "https://github.com/petrandr/deskring"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
@@ -132,6 +134,10 @@ class App(Adw.Application):
                               icon_theme(settings.get_property("gtk-icon-theme-name")))
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(
+            os.path.dirname(ICON))
+        threading.Thread(target=app_version, args=(HERE,), daemon=True).start()
 
         self.book = ContactBook()
         try:  # earlier versions saved contacts, unencrypted
@@ -228,6 +234,7 @@ class App(Adw.Application):
         add("support", self._support)
         add("donate", self._donate)
         add("report", self._report)
+        add("about", self._about)
         add("open", self.window_present)
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
@@ -292,6 +299,14 @@ class App(Adw.Application):
         self.window_present()
         if not self.locked and self.config["setup"]:
             Preferences(self).present(self.window)
+
+    def _about(self):
+        self.window_present()
+        Adw.AboutDialog(
+            application_name=NAME, application_icon=os.path.basename(ICON).removesuffix(".svg"),
+            version=app_version(HERE), developer_name="Petros Andreou",
+            copyright="© 2026 Petros Andreou", license_type=Gtk.License.GPL_3_0_ONLY,
+            website=SOURCE, issue_url=SOURCE + "/issues").present(self.window)
 
     def _report(self):
         self.window_present()

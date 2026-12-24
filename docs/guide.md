@@ -116,6 +116,8 @@ To tell sound from silence, Deskring measures how loud both sides of a call are 
 heard some seconds of each. The sound itself is not kept, and the notes about the calls are
 in memory only, until Deskring quits.
 
+"About Deskring" in the menu shows the version that is running.
+
 ## Reset
 
 Preferences > Reset Deskring removes the phone from this computer's Bluetooth, unpairs

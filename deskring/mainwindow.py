@@ -171,6 +171,7 @@ class MainWindow(Adw.ApplicationWindow):
         support = Gio.Menu()
         support.append("Save problem report…", "app.report")
         support.append("Support Deskring", "app.support")
+        support.append(f"About {NAME}", "app.about")
         menu.append_section(None, support)
         end = Gio.Menu()
         end.append("Lock now", "app.lock")

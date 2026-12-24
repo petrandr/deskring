@@ -1,6 +1,7 @@
 """What a problem report says about calls, with made-up PipeWire objects and sound."""
 import os
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -135,6 +136,32 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(report.logs().count("SCO bad"), 3)
             self.assertNotIn("Endpoint", report.logs())
             self.assertNotIn("usb", report.logs())
+
+
+class VersionTest(unittest.TestCase):
+    def version(self, folder, **answers):
+        report.app_version.cache_clear()
+        self.addCleanup(report.app_version.cache_clear)
+        with mock.patch("deskring.report._run", side_effect=lambda *command: next(
+                (text for word, text in answers.items() if word in command), "")):
+            return report.app_version(folder)
+
+    def test_from_a_package(self):
+        self.assertEqual(self.version("/nonexistent", **{"dpkg-query": "0.1.1"}), "0.1.1")
+        self.assertEqual(self.version("/nonexistent", rpm="0.1.1-1"), "0.1.1-1")
+        self.assertEqual(self.version("/nonexistent"), "unknown")
+
+    def test_from_the_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(folder + "/.git")
+            self.assertEqual(self.version(folder, log="db53da8"), "from source, db53da8")
+            self.assertEqual(self.version(folder, log="db53da8", status=" M a.py"),
+                             "from source, db53da8 with changes")
+
+    def test_it_is_the_one_that_was_started(self):
+        self.version("/nonexistent", **{"dpkg-query": "0.1.1"})
+        with mock.patch("deskring.report._run", return_value="0.1.2"):
+            self.assertEqual(report.app_version("/nonexistent"), "0.1.1")
 
 
 class MeterTest(unittest.TestCase):

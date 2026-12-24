@@ -7,6 +7,7 @@ import array
 from collections import deque
 from datetime import datetime
 import fcntl
+import functools
 import os
 import re
 import socket
@@ -252,9 +253,12 @@ def _run(*command):
         return ""
 
 
+@functools.cache  # and asked for at the start: an update may come while the app runs
 def app_version(folder):
     if os.path.exists(os.path.join(folder, ".git")):
-        return "from source, " + (_run("git", "-C", folder, "log", "-1", "--format=%h") or "?")
+        changed = _run("git", "-C", folder, "status", "--porcelain", "-uno")
+        return ("from source, " + (_run("git", "-C", folder, "log", "-1", "--format=%h") or "?")
+                + (" with changes" if changed else ""))
     for command in (("dpkg-query", "-W", "-f", "${Version}", "deskring"),
                     ("rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", "deskring"),
                     ("pacman", "-Q", "deskring")):
