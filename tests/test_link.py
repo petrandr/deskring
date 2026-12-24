@@ -166,6 +166,61 @@ class LinkTest(unittest.TestCase):
         self.phone()
         self.until(lambda: self.link.connected)
 
+    def answering_phone(self):
+        """Like the real app: connects anew each time it hears this computer."""
+        heard = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(heard.close)
+        heard.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        heard.bind(("127.0.0.2", self.udp))
+        heard.setblocking(False)
+
+        def listen():
+            try:
+                heard.recv(65536)
+            except OSError:
+                return True
+            old = self.phones[-1:]
+            self.phone()
+            for phone in old:  # it moves to the new connection
+                GLib.timeout_add(100, lambda p=phone: p.close())
+            return True
+        watch = GLib.timeout_add(20, listen)
+        self.addCleanup(GLib.source_remove, watch)
+
+    def test_searching_does_not_disturb_pairing(self):
+        self.answering_phone()
+        self.link.look(True)
+        self.until(lambda: self.link.found)
+        self.link.request_pairing(self.link.found[0])
+        for _ in range(3):  # as every five seconds
+            self.link._tick()
+            self.spin(0.4)
+        self.assertEqual(self.link.events, [])
+        self.assertTrue(self.link.pairing)
+        self.phones[-1].send("kdeconnect.pair", pair=True)
+        self.until(lambda: self.link.connected)
+
+    def test_pairing_follows_the_phone_to_a_new_connection(self):
+        self.link.look(True)
+        old = self.phone()
+        self.until(lambda: self.link.found)
+        self.link.request_pairing(self.link.found[0])
+        key = self.link.pairing[2]
+        new = self.phone()
+        self.until(old.closed.is_set)
+        self.assertEqual((self.link.events, self.link.pairing[2]), ([], key))
+        new.send("kdeconnect.pair", pair=True)
+        self.until(lambda: self.link.connected)
+
+    def test_reset(self):
+        phone, old = self.pair(), self.link.id
+        self.link.reset()
+        self.assertFalse(self.next(phone, "kdeconnect.pair")["pair"])
+        self.assertEqual(os.listdir(os.path.join(self.folder, "pc")), [])
+        self.assertIsNone(self.link._service)
+        self.link.look(True)
+        self.assertNotEqual(self.link.id, old)
+
     def test_unpaired_on_the_phone(self):
         phone = self.pair()
         phone.send("kdeconnect.pair", pair=False)

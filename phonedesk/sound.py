@@ -1,11 +1,32 @@
 """Ringtone and microphone mute on this computer."""
+import array
+import math
+import os
 import subprocess
+import wave
 
 from gi.repository import Gio, GLib
 
 from .pipewire import dump, read
 
 RINGTONE = "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga"
+
+RATE, TONE_SECONDS, FADE_SECONDS, LOUDNESS = 48000, 0.13, 0.008, 0.11
+# Every key of a phone is two notes: one for its row and one for its column.
+TONES = {key: (row, column) for row, keys in ((697, "123"), (770, "456"), (852, "789"),
+                                              (941, "*0#"))
+         for column, key in zip((1209, 1336, 1477), keys)}
+
+
+def tone(key):
+    """The sound of a key, as 16-bit samples."""
+    count = int(RATE * TONE_SECONDS)
+
+    def sample(i):
+        edge = min(1, i / (RATE * FADE_SECONDS), (count - i) / (RATE * FADE_SECONDS))
+        return round(32767 * LOUDNESS * edge * sum(
+            math.sin(2 * math.pi * note * i / RATE) for note in TONES[key]))
+    return array.array("h", map(sample, range(count)))
 
 
 def is_silent(wpctl_volume):
@@ -25,6 +46,24 @@ class Sound:
     def _run(self, *argv):
         return Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE
                                   | Gio.SubprocessFlags.STDERR_SILENCE)
+
+    def key(self, key):
+        """Plays the sound of a keypad key."""
+        key = "0" if key == "+" else key
+        if not self.enabled or key not in TONES:
+            return
+        folder = os.path.join(GLib.get_user_runtime_dir(), "phonedesk")
+        path = os.path.join(folder, f"key{list(TONES).index(key)}.wav")
+        try:
+            if not os.path.exists(path):
+                os.makedirs(folder, mode=0o700, exist_ok=True)
+                with wave.open(path + ".tmp", "wb") as f:
+                    f.setparams((1, 2, RATE, 0, "NONE", ""))
+                    f.writeframes(tone(key).tobytes())
+                os.replace(path + ".tmp", path)
+            self._run("pw-play", "--latency=20ms", path)
+        except (OSError, GLib.Error):
+            pass  # typing works without it
 
     def ring(self):
         if self._ringing or not self.enabled:

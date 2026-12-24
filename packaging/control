@@ -5,10 +5,11 @@ Maintainer: Petros Andreou <petrandr@users.noreply.github.com>
 Section: comm
 Priority: optional
 Homepage: https://github.com/petrandr/phonedesk
-Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0 (>= 4.20), gir1.2-adw-1 (>= 1.8), glib-networking, openssl, bluez, bluez-obexd, pipewire (>= 1.6), pipewire-bin, wireplumber, libspa-0.2-bluetooth (>= 1.6), sound-theme-freedesktop
+Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-4.0 (>= 4.20), gir1.2-adw-1 (>= 1.8), glib-networking, openssl, bluez, bluez-obexd, pipewire (>= 1.6), pipewire-bin, wireplumber, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, libspa-0.2-bluetooth (>= 1.6), sound-theme-freedesktop
 Recommends: gnome-shell-ubuntu-extensions | gnome-shell-extension-appindicator
 Description: Handle your Android phone's calls and notifications
  Answer, reject and make your phone's calls over Bluetooth, using the
- computer's microphone and speakers, and browse contacts and recent calls.
+ computer's microphone and speakers, record them, and browse contacts and
+ recent calls.
  With the KDE Connect app on the phone, PhoneDesk also shows its
  notifications and can dismiss and reply to them.

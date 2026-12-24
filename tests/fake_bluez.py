@@ -1,0 +1,149 @@
+"""A stand-in for BlueZ with a phone and paired earbuds, for a private bus."""
+from gi.repository import Gio, GLib
+
+from phonedesk.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
+                              MEDIA_PROFILE, TRANSPORT)
+
+ADAPTER = "/org/bluez/hci0"
+PHONE, BUDS = ADAPTER + "/dev_phone", ADAPTER + "/dev_buds"
+XML = """<node><interface name='org.freedesktop.DBus.ObjectManager'>
+<method name='GetManagedObjects'><arg direction='out' type='a{oa{sa{sv}}}'/></method></interface>
+<interface name='org.bluez.Adapter1'><method name='StartDiscovery'/><method name='StopDiscovery'/>
+<method name='SetDiscoveryFilter'><arg direction='in' type='a{sv}'/></method>
+<method name='RemoveDevice'><arg direction='in' type='o'/></method></interface>
+<interface name='org.bluez.AgentManager1'>
+<method name='RegisterAgent'><arg direction='in' type='o'/><arg direction='in' type='s'/></method>
+<method name='RequestDefaultAgent'><arg direction='in' type='o'/></method>
+<method name='UnregisterAgent'><arg direction='in' type='o'/></method></interface>
+<interface name='org.bluez.Device1'><method name='Pair'/><method name='CancelPairing'/>
+<method name='ConnectProfile'><arg direction='in' type='s'/></method>
+<method name='DisconnectProfile'><arg direction='in' type='s'/></method></interface>
+<interface name='org.freedesktop.DBus.Properties'>
+<method name='Set'><arg direction='in' type='s'/><arg direction='in' type='s'/>
+<arg direction='in' type='v'/></method></interface></node>"""
+
+
+class FakeBluez:
+    """on_connect runs when the calling profile is connected."""
+    def __init__(self, bus, paired=True, powered=True, on_connect=lambda: None):
+        self.bus, self.on_connect = bus, on_connect
+        self.error = ""  # name of the error to answer the next requests with
+        self.message = "Not today"
+        self.powered, self.searching, self.agent = powered, False, None
+        self.passkey, self.pairing, self.answers, self.trusted = 12345, None, [], False
+        self.default_agent = ""  # whom to ask about pairings the phone began
+        self.media, self.closed = {}, []  # channel -> device, and those asked to close
+        self.alias = "laptop"
+        self.devices = {BUDS: ["Test buds", "audio-headset", [], True]}
+        self.visible = [PHONE, "Test phone", "phone", [CALLS_PROFILE], paired]
+        if paired:
+            self.appear()
+        interfaces = {i.name.rpartition(".")[2]: i
+                      for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
+        for path, names in (("/", ["ObjectManager"]), ("/org/bluez", ["AgentManager1"]),
+                            (ADAPTER, ["Adapter1", "Properties"]),
+                            (PHONE, ["Device1", "Properties"])):
+            for name in names:
+                bus.register_object(path, interfaces[name], self._method, None, None)
+        Gio.bus_own_name_on_connection(bus, BLUEZ, Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def appear(self):
+        self.devices[self.visible[0]] = self.visible[1:]
+        self.changed()
+
+    def changed(self):
+        self.bus.emit_signal(None, ADAPTER, "org.freedesktop.DBus.Properties",
+                             "PropertiesChanged", GLib.Variant("(sa{sv}as)", (
+                                 "org.bluez.Adapter1", {}, [])))
+
+    def _objects(self):
+        objects = {path: {DEVICE: {
+            "Paired": GLib.Variant("b", paired), "Name": GLib.Variant("s", name),
+            "Address": GLib.Variant("s", "00:00:00:00:00:0" + ("1" if path == PHONE else "2")),
+            "Alias": GLib.Variant("s", name), "Icon": GLib.Variant("s", icon),
+            "UUIDs": GLib.Variant("as", uuids)}}
+            for path, (name, icon, uuids, paired) in self.devices.items()}
+        objects[ADAPTER] = {"org.bluez.Adapter1": {
+            "Powered": GLib.Variant("b", self.powered), "Name": GLib.Variant("s", "laptop"),
+            "Alias": GLib.Variant("s", self.alias)}}
+        for path, device in self.media.items():
+            objects[path] = {TRANSPORT: {"UUID": GLib.Variant("s", MEDIA_CHANNEL),
+                                         "Device": GLib.Variant("o", device)}}
+        return GLib.Variant("(a{oa{sa{sv}}})", (objects,))
+
+    def open_media(self, device, number=0):
+        self.media[f"{device}/fd{number}"] = device
+        self.changed()
+
+    def _method(self, _b, sender, path, _i, method, args, invocation):
+        args = args.unpack()
+        if method == "GetManagedObjects":
+            return invocation.return_value(self._objects())
+        if self.error:
+            return invocation.return_dbus_error(self.error, self.message)
+        if method == "RemoveDevice":
+            del self.devices[args[0]]
+            self.changed()
+        elif method == "RegisterAgent":
+            self.agent = args[0]
+        elif method == "RequestDefaultAgent":
+            self.default_agent = sender
+        elif method == "UnregisterAgent":
+            self.agent = None
+        elif method in ("StartDiscovery", "StopDiscovery"):
+            self.searching = method == "StartDiscovery"
+        elif method == "Set":
+            if args[1] == "Powered":
+                self.powered = args[2]
+            elif args[1] == "Alias":
+                self.alias = args[2] or "laptop"
+            elif args[1] == "Trusted":
+                self.trusted = args[2]
+            self.changed()
+        elif method == "DisconnectProfile":
+            self.closed.append((path, args[0]))
+            self.media = {c: d for c, d in self.media.items() if d != path}
+            self.changed()
+        elif method == "ConnectProfile" and args[0] == MEDIA_PROFILE:
+            self.open_media(path)
+        elif method == "ConnectProfile":
+            self.on_connect()
+        elif method == "Pair":
+            self.pairing = invocation
+
+            def answered(bus, result):
+                try:
+                    bus.call_finish(result)
+                except GLib.Error:
+                    self.answers.append(False)
+                    return self.finish("org.bluez.Error.AuthenticationFailed")
+                self.answers.append(True)
+                self.finish()
+            return self.bus.call(sender, self.agent, "org.bluez.Agent1", "RequestConfirmation",
+                                 GLib.Variant("(ou)", (path, self.passkey)), None,
+                                 Gio.DBusCallFlags.NONE, 60000, None, answered)
+        elif method == "CancelPairing":
+            self.finish("org.bluez.Error.AuthenticationCanceled")
+        invocation.return_value(None)
+
+    def ask_again(self, path, on_answer):
+        """The phone removed the pairing and starts a new one."""
+        def answered(bus, result):
+            try:
+                bus.call_finish(result)
+                on_answer(True)
+            except GLib.Error:
+                on_answer(False)
+        self.bus.call(self.default_agent, self.agent, "org.bluez.Agent1",
+                      "RequestConfirmation", GLib.Variant("(ou)", (path, self.passkey)), None,
+                      Gio.DBusCallFlags.NONE, 60000, None, answered)
+
+    def finish(self, error=""):
+        invocation, self.pairing = self.pairing, None
+        if not invocation:
+            return
+        if error:
+            return invocation.return_dbus_error(error, "Failed")
+        self.devices[PHONE][3] = True
+        invocation.return_value(None)
+        self.changed()

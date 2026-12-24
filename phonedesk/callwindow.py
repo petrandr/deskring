@@ -109,7 +109,16 @@ class CallWindow(Adw.Window):
         content.append(self.box)
         content.append(devices)
         view = Adw.ToolbarView(content=content)
-        view.add_top_bar(Adw.HeaderBar(show_title=False))
+        self.record = Gtk.Button(css_classes=["record"], visible=False)
+        self.record.connect("clicked", lambda *_: self._toggle_recording())
+        face = Gtk.Box(spacing=8)
+        face.append(Gtk.Box(css_classes=["record-dot"], valign=Gtk.Align.CENTER))
+        self.record_text = Gtk.Label(css_classes=["numeric"])
+        face.append(self.record_text)
+        self.record.set_child(face)
+        header = Adw.HeaderBar(show_title=False)
+        header.pack_start(self.record)
+        view.add_top_bar(header)
         self.set_content(view)
         GLib.timeout_add_seconds(1, self._tick)
 
@@ -127,9 +136,32 @@ class CallWindow(Adw.Window):
             return
         self._shown = shown
         self._draw()
+        self.show_recording()
         if not calls:
             self._keys_open = False
             self.set_visible(False)
+
+    def _toggle_recording(self):
+        if self.app.recorded:
+            return self.app.stop_recording()
+        call = self._active_call()
+        if call:
+            self.app.start_recording(call)
+
+    def _active_call(self):
+        return next((c for c, _n in self._shown or () if c.state == "active"), None)
+
+    def show_recording(self):
+        on = bool(self.app.recorded)
+        paused = on and self.app.recorder.paused
+        self.record.set_visible(
+            on or self.app.config["recording"] and bool(self._active_call()))
+        self.record.set_css_classes(
+            ["record", *(["on"] if on else []), *(["paused"] if paused else [])])
+        self.record.set_tooltip_text("Stop recording" if on else "Record this call")
+        minutes, seconds = divmod(self.app.recorder.seconds, 60)
+        self.record_text.set_label("Recording paused" if paused else
+                                   f"Recording {minutes:02}:{seconds:02}" if on else "Record")
 
     def _draw(self):
         self._timers = []
@@ -245,6 +277,8 @@ class CallWindow(Adw.Window):
         return box
 
     def _tick(self):
+        if self.app.recorded:
+            self.show_recording()
         for label, call in self._timers:
             seconds = self.app.tracker.duration(call.path)
             if call.state == "active" and seconds is not None:

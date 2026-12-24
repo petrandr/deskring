@@ -33,6 +33,11 @@ def digits(number):
     return re.sub(r"\D", "", number)
 
 
+def number_key(number):
+    """The same for one number however it is written: +357 99 123456 or 99123456."""
+    return digits(number)[-8:]
+
+
 def clean_number(text):
     """What can be dialled out of what was typed or pasted; "" if nothing can."""
     text = re.sub(r"[^\d+*#,]", "", text)
@@ -106,11 +111,16 @@ class ContactBook:
     def __init__(self):
         self.set([], [])
 
-    def set(self, contacts, history):
-        self.contacts, self.history = contacts, history
+    def set(self, contacts, history, starred=()):
+        """starred: the numbers of the contacts starred on the phone"""
+        self.contacts, self.history, self.starred = contacts, history, starred
+        self._starred = {number_key(n) for n in starred}
         self._index = {}
         for c in contacts:
-            self._index.setdefault(digits(c.number)[-8:], []).append(c)
+            self._index.setdefault(number_key(c.number), []).append(c)
+
+    def starred_on_phone(self, numbers):
+        return any(number_key(n) in self._starred for n in numbers)
 
     def name_for(self, number):
         """Matches 99123456 to +357 99 123456; short numbers must match exactly."""
@@ -120,14 +130,13 @@ class ContactBook:
 
         def common(contact):
             return len(os.path.commonprefix([digits(contact.number)[::-1], wanted[::-1]]))
-        matches = self._index.get(wanted[-8:], [])
+        matches = self._index.get(number_key(wanted), [])
         return max(matches, key=common).name if matches else ""
 
 
 def sync(bus, address, done):
-    """Downloads in a thread, then calls done(contacts, history, error) in the main loop.
-
-    history is None when the phone shared its contacts but not its call log."""
+    """Downloads in a thread, then calls done(contacts, history, starred, error) in the
+    main loop. history and starred are None if the phone shared its contacts but not those."""
     def call(path, iface, method, args=None, timeout=20000):
         return bus.call_sync(OBEX, path, iface, method, args, None,
                              Gio.DBusCallFlags.NONE, timeout, None).unpack()
@@ -162,7 +171,7 @@ def sync(bus, address, done):
 
     def work():
         session = None
-        contacts, history, error = None, None, ""
+        contacts, history, starred, error = None, None, None, ""
         try:
             # Long timeout: the phone may be asking its owner for permission.
             session, = call("/org/bluez/obex", "org.bluez.obex.Client1", "CreateSession",
@@ -171,6 +180,10 @@ def sync(bus, address, done):
             contacts = contacts_from(pull(session, "pb"))
             try:
                 history = history_from(pull(session, "cch"))
+            except (GLib.Error, OSError, RuntimeError):
+                pass
+            try:
+                starred = [c.number for c in contacts_from(pull(session, "fav"))]
             except (GLib.Error, OSError, RuntimeError):
                 pass
         except (GLib.Error, OSError, RuntimeError, KeyError) as e:
@@ -182,6 +195,6 @@ def sync(bus, address, done):
                          GLib.Variant("(o)", (session,)))
                 except GLib.Error:
                     pass
-        GLib.idle_add(lambda: done(contacts, history, error) and False)
+        GLib.idle_add(lambda: done(contacts, history, starred, error) and False)
 
     threading.Thread(target=work, daemon=True).start()

@@ -1,5 +1,7 @@
+from datetime import datetime, timedelta
 import json
 import os
+import signal
 import socket
 import sys
 import time
@@ -8,17 +10,24 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
+from .bluetooth import Bluetooth  # noqa: E402
 from .callwindow import CallWindow  # noqa: E402
-from .contacts import ContactBook, HistoryEntry, clean_number, sync  # noqa: E402
-from .link import PhoneLink, available  # noqa: E402
+from .connect import ConnectPanel, PanelDialog  # noqa: E402
+from .connection import ConnectionDialog  # noqa: E402
+from .contacts import ContactBook, HistoryEntry, clean_number, number_key, sync  # noqa: E402
+from .homepage import DAYS  # noqa: E402
+from .link import PhoneLink  # noqa: E402
 from .mainwindow import MainWindow  # noqa: E402
-from .notifications import PairDialog  # noqa: E402
+from .notifications import PairPanel  # noqa: E402
 from . import pipewire  # noqa: E402
+from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .passcode import Passcode  # noqa: E402
+from .messages import Messages, conversation_key  # noqa: E402
 from .phones import Phones  # noqa: E402
 from .preferences import Preferences  # noqa: E402
+from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .sound import Sound  # noqa: E402
 from .telephony import Telephony  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
@@ -29,23 +38,38 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.path.join(HERE, "phonedesk.sh")
 ICON = os.path.join(HERE, "data", "icon.svg")
 RECONNECT_SECONDS = 60
+DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
+            "lock-after": 5, "show-text": True,
+            "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
+            "media-sound": False, "messages": True,
+            "recording": False,
+            "bluetooth-name": "", "bluetooth-name-before": "",  # "": the computer's own
+            "missed-alerts": [],  # ids, as the desktop keeps them after PhoneDesk quits
+            "calls-seen": "",  # the newest call when the calls were last looked at
+            "returned": {},  # number -> the missed call that needs no call back
+            "favorites": {}}  # number -> starred here, or unstarred although it is on the phone
+SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
 # Calls are announced by PhoneDesk itself while the phone's calls come here.
 CALL_APPS = ("com.android.incallui", "com.android.server.telecom", "com.google.android.dialer")
 
 
 class App(Adw.Application):
+    # The phone connected, disconnected or shared something, or an attempt began or ended.
+    __gsignals__ = {"state-changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
+
     def __init__(self):
         super().__init__(application_id=APP_ID,
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         # Test mode: no system Bluetooth, no sound, no touching the microphone.
         self.testing = os.environ.get("PHONEDESK_TEST") == "1"
         self.config_path = os.path.join(GLib.get_user_config_dir(), "phonedesk", "config.json")
-        self.config = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
-                       "lock-after": 5, "show-text": True}
+        self.config = dict(DEFAULTS)
         try:
             with open(self.config_path) as f:
-                self.config.update(json.load(f))
-        except (OSError, ValueError):
+                saved = json.load(f)
+            # Used before there was a setup to go through.
+            self.config.update({"setup": True} | saved)
+        except (OSError, ValueError, TypeError):
             pass
         self.passcode = Passcode(
             os.path.join(GLib.get_user_config_dir(), "phonedesk", "passcode.json"))
@@ -53,20 +77,27 @@ class App(Adw.Application):
         self.last_used = 0
         self.link_peer = None
         self.pending_number = ""  # to show on the keypad once unlocked
+        self.pending_message = ""  # the conversation to open then
         self.autostart_path = os.path.join(
             GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
         self.routed = {}  # stream id -> device name, during a call
-        self.audio_timer = 0
+        self.audio_timer = self.audio_soon = 0
         self.checked_speakers = None
+        self.connecting = ""  # the phone the user asked to connect to
         self.syncing = False
+        self.synced_at = None
+        self.starting = True  # until the first attempt to reach the phone is over
+        self.sync_result = ""
         self.sync_retries = 0
         self.synced = set()
+        self.resets = 0
 
     def do_startup(self):
         Adw.Application.do_startup(self)
         self.hold()  # stay alive to announce calls with every window closed
         css = Gtk.CssProvider()
         style = Adw.StyleManager.get_default()
+        self._apply_appearance()
 
         def follow_style(*_):
             css.set_property("prefers-color-scheme", Gtk.InterfaceColorScheme.DARK
@@ -74,6 +105,8 @@ class App(Adw.Application):
         style.connect("notify::dark", follow_style)
         follow_style()
         css.load_from_path(os.path.join(HERE, "data", "style.css"))
+        # A field that gets the focus back must not select a half-written message.
+        Gtk.Settings.get_default().set_property("gtk-entry-select-on-focus", False)
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
@@ -84,14 +117,30 @@ class App(Adw.Application):
             pass
         self.tracker = CallTracker()
         self.sound = Sound(enabled=not self.testing)
-        self.phones = Phones(
-            None if self.testing else Gio.bus_get_sync(Gio.BusType.SYSTEM))
+        self.echo = EchoCanceller()
+        self.recordings = Recordings(
+            os.path.join(GLib.get_user_data_dir(), "phonedesk", "recordings"))
+        self.recorder = Recorder(silence if self.testing else pw_record)
+        self.recorder.connect("failed", self._recorder_failed)
+        self.recorder.connect("quiet", lambda _r, side: self.tell(
+            "The other person is not being recorded" if side == "voice"
+            else "Your microphone is not being recorded"))
+        self.recorded = self.recorded_call = None  # the recording being made, and its call
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._quit)
+        system = None if self.testing else Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.phones = Phones(system, self.config["media-sound"])
+        self.bluetooth = Bluetooth(system)
+        self.bluetooth.connect("asked", self._phone_asked)
+        self.bluetooth.connect("lost", lambda _b, phone: self.phones.lost(phone))
+        self.bluetooth.listen(lambda: self.phones.paired)
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.telephony = Telephony(session)
         self.tray = Tray(session, APP_ID, "PhoneDesk", ICON, self.window_present)
         self.link = PhoneLink(
             os.path.join(GLib.get_user_data_dir(), "phonedesk", "link"),
             f"PhoneDesk {socket.gethostname()}")
+        self.messages = Messages(None if self.testing else session,
+                                 busy=lambda: bool(self.telephony.calls))
         self._actions()
         self.window = MainWindow(self)
         self.call_window = CallWindow(self)
@@ -100,6 +149,8 @@ class App(Adw.Application):
         self.telephony.connect("changed", self._calls_changed)
         self.telephony.connect("failed", lambda _t, text: self.tell(text))
         self.phones.connect("changed", self._phones_changed)
+        self.messages.connect("changed", lambda *_: self.window.messages.update())
+        self.messages.connect("arrived", self._message_arrived)
         self.link.connect("changed", self._link_changed)
         self.link.connect("notification", self._notified)
         self.link.connect("removed", lambda _l, key: self._remove_notification(key))
@@ -138,7 +189,9 @@ class App(Adw.Application):
         add("dial", self.dial, "s")
         add("answer", lambda path: self._with_call(path, self.telephony.answer), "s")
         add("reject", lambda path: self._with_call(path, self.reject), "s")
-        add("preferences", self._preferences)
+        add("preferences", self.show_preferences)
+        add("connection", self._connection)
+        add("show-message", self._show_message, "s")
         add("show-notification", self._show_notification, "s")
         add("dismiss-notification", self.dismiss_notification, "s")
         add("lock", self.lock)
@@ -174,15 +227,22 @@ class App(Adw.Application):
         if self.pending_number:
             self.window.show_number(self.pending_number)
             self.pending_number = ""
+        if self.pending_message:
+            self._show_message(self.pending_message)
         self._show_status()
 
     def passcode_changed(self):
         self.lookup_action("lock").set_enabled(self.passcode.is_set)
         self._show_status()
 
-    def _preferences(self):
+    def _connection(self):
         self.window_present()
-        if not self.locked:
+        if not self.locked and self.config["setup"]:
+            ConnectionDialog(self).present(self.window)
+
+    def show_preferences(self):
+        self.window_present()
+        if not self.locked and self.config["setup"]:
             Preferences(self).present(self.window)
 
     # Settings
@@ -193,11 +253,49 @@ class App(Adw.Application):
             self.sound.stop()
         elif name == "auto-connect":
             self._reconnect()
+        elif name == "messages":
+            if value:
+                self.open_messages(again=True)
+            else:
+                self._forget_messages()
+            self.window.messages.update()
+        elif name == "recording":
+            if not value:
+                self.stop_recording()
+            self._recording_changed()
+        elif name == "media-sound":
+            self.phones.set_media(value, self.telephony.gateways.values())
+        elif name == "appearance":
+            self._apply_appearance()
+        elif name == "name":
+            self.window.show_greeting()
+
+    def set_bluetooth_name(self, name, on_done):
+        """The name other devices see; "" puts back the one from before PhoneDesk's. Calls
+        on_done(error)."""
+        ours, before = self.config["bluetooth-name"], self.config["bluetooth-name-before"]
+
+        def done(error, found, own):
+            if not error:
+                if name and found != ours:  # else it is ours, and before is known
+                    self._save("bluetooth-name-before", "" if own else found)
+                self._save("bluetooth-name", name)
+            on_done(error)
+        self.bluetooth.rename(name or before, done)
+
+    def _apply_appearance(self):
+        Adw.StyleManager.get_default().set_color_scheme(
+            SCHEMES.get(self.config["appearance"], Adw.ColorScheme.DEFAULT))
+
+    def finish_setup(self):
+        self._save("setup", True)
+        self.window.show_home()
 
     def _save(self, key, value):
         self.config[key] = value
         os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
         with open(self.config_path, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
             json.dump(self.config, f)
 
     @property
@@ -213,9 +311,54 @@ class App(Adw.Application):
         elif self.autostart:
             os.unlink(self.autostart_path)
 
+    def reset(self, on_done):
+        """Forgets the phone and every setting, then calls on_done(error).
+
+        Bluetooth goes first: it alone can fail, and then nothing else has changed."""
+        def forgotten(error):
+            if not error:
+                self._forget_everything()
+            on_done(error)
+        self.phones.forget_all(forgotten)
+
+    def _forget_everything(self):
+        self.resets += 1  # a contact download still under way is not wanted any more
+        self.sync_retries = 0
+        self.synced = set()
+        self.link.reset()
+        self._forget_messages()
+        self.book.set([], [])
+        self.window.show_book(self.book)
+        self.window.entry.set_text("")
+        self.window.stack.set_visible_child_name("home")
+        self.clear_missed()
+        self.sound.stop()
+        self.stop_recording()
+        self.recordings.clear()
+        self.window.recordings.update()
+        self.set_autostart(False)
+        if self.config["bluetooth-name"]:  # unless it was changed elsewhere since
+            self.bluetooth.rename(self.config["bluetooth-name-before"], lambda *_: None,
+                                  only_if=self.config["bluetooth-name"])
+        self.config = dict(DEFAULTS)
+        try:
+            os.unlink(self.config_path)
+        except FileNotFoundError:
+            pass
+        self.passcode.remove()
+        self.passcode_changed()
+        self.sync_result, self.synced_at = "", None
+        self._apply_appearance()
+        self.window.show_greeting()
+        self._recording_changed()
+        self.window.setup.restart()
+        self.window.show_home()
+
     def _quit(self):
+        self.stop_recording()
         self.sound.stop()
         self.sound.set_muted(False)
+        self.echo.stop()
         self.quit()
 
     def window_present(self):
@@ -239,7 +382,27 @@ class App(Adw.Application):
             note.set_body(text)
             self.send_notification("problem", note)
 
+    # Favorites: the phone's, unless changed here
+
+    def is_favorite(self, numbers):
+        here = [self.config["favorites"][k] for k in map(number_key, numbers)
+                if k in self.config["favorites"]]
+        return any(here) if here else self.book.starred_on_phone(numbers)
+
+    def set_favorite(self, numbers, on):
+        keys = {number_key(n) for n in numbers}
+        kept = {k: v for k, v in self.config["favorites"].items() if k not in keys}
+        if on != self.book.starred_on_phone(numbers):
+            kept.update(dict.fromkeys(keys, on))
+        self._save("favorites", kept)
+        self.window.show_favorites()
+
     # Calls
+
+    def key_pressed(self, key):
+        # During a call the microphone would pass the tone on to the other person.
+        if self.config["key-sounds"] and not self.telephony.calls:
+            self.sound.key(key)
 
     def display_name(self, call):
         return (self.book.name_for(call.number) or call.name or call.number
@@ -286,6 +449,7 @@ class App(Adw.Application):
             self.audio_timer = GLib.timeout_add(1000, self._follow_audio)
             self._follow_audio()
         events = self.tracker.update(calls)
+        self._follow_recorded_call(events)
         for event, call in events:
             if event == "incoming":
                 self._announce(call)
@@ -316,6 +480,9 @@ class App(Adw.Application):
                 self.sync_contacts()
         # Forget phones that left, so that they are read again when they return.
         self.synced &= set(self.telephony.gateways.values())
+        if self.messages.state != "off" and (
+                self.messages.address not in self.telephony.gateways.values()):
+            self.messages.close()
 
     # Call audio
 
@@ -323,6 +490,8 @@ class App(Adw.Application):
         """kind is "speaker" or "microphone"; name is "" for the system's choice."""
         self._save(kind, name)
         self._follow_audio()
+        if self.recorded:
+            self._link_recorder_soon()
 
     def _follow_audio(self):
         """Once a second during calls: the phone's streams come and go with its audio."""
@@ -330,13 +499,30 @@ class App(Adw.Application):
             self.audio_timer = 0
             self.routed = {}
             self.checked_speakers = None
+            self.echo.stop()
             return GLib.SOURCE_REMOVE
-        audio = pipewire.read(pipewire.dump())
-        for kind, streams in (("speaker", audio.voice_out), ("microphone", audio.voice_in)):
-            for stream in streams:
-                if self.routed.get(stream, "") != self.config[kind]:
-                    if pipewire.route(stream, self.config[kind]):
-                        self.routed[stream] = self.config[kind]
+        objects = pipewire.dump()
+        audio = pipewire.read(objects)
+        microphone = self.config["microphone"]
+        targets = [(stream, self.config["speaker"]) for stream in audio.voice_out]
+        if not self.config["echo-cancel"]:
+            self.echo.stop()
+        elif audio.voice_in and audio.speaker_name and not self.testing:
+            microphone = microphone or audio.default_microphone
+            if CLEANED not in audio.echo:
+                if self.echo.ensure(microphone, audio.speaker_name):
+                    self._follow_audio_soon()
+            else:
+                targets += [(audio.echo.get(MICROPHONE), microphone),
+                            (audio.echo.get(SPEAKER), audio.speaker_name)]
+                microphone = CLEANED
+        targets += [(stream, microphone) for stream in audio.voice_in]
+        for stream, device in targets:
+            if stream and self.routed.get(stream, "") != device:
+                if pipewire.route(stream, device):
+                    self.routed[stream] = device
+        if self.recorded and not self.testing:
+            self._link_recorder(objects)
         self.sound.keep_muted(audio.microphones_in_use)
         if audio.speakers_in_use != self.checked_speakers:
             self.checked_speakers = audio.speakers_in_use
@@ -345,6 +531,85 @@ class App(Adw.Application):
                     "The speaker for this call is muted, so you will not hear it"))
         self.call_window.show_devices(audio)
         return GLib.SOURCE_CONTINUE
+
+    def _follow_audio_soon(self):
+        """The echo canceller is ready in a moment; until then the call has an echo."""
+        if not self.audio_soon:
+            def follow():
+                self.audio_soon = 0
+                if self.telephony.calls:
+                    self._follow_audio()
+                return GLib.SOURCE_REMOVE
+            self.audio_soon = GLib.timeout_add(250, follow)
+
+    # Recording
+
+    def start_recording(self, call):
+        """Allowed while locked, like the rest of the call window. It ends with the call."""
+        if not self.config["recording"] or self.recorded or call.state != "active":
+            return
+        recording = None
+        try:
+            recording = self.recordings.new(self.display_name(call), call.number)
+            self.recorder.start(recording.path)
+        except (OSError, ImportError, ValueError, GLib.Error) as error:
+            if recording:
+                self.recordings.delete(recording)
+            print("Recording failed:", error, file=sys.stderr)
+            return self.tell("This call could not be recorded")
+        self.recorded, self.recorded_call = recording, call.path
+        self._link_recorder_soon()
+        self._recording_changed()
+
+    def _link_recorder_soon(self):
+        """Without waiting for the next look at the call's audio."""
+        if self.testing:
+            return
+
+        def link():
+            if self.recorded:
+                self._link_recorder(pipewire.dump())
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add(250, link)
+
+    def _link_recorder(self, objects):
+        gateway = self.recorded_call.rsplit("/", 1)[0]
+        pipewire.change_links(*pipewire.recording_links(
+            objects, node_name("voice"), node_name("microphone"),
+            self.telephony.gateways.get(gateway, "")))
+
+    def stop_recording(self):
+        """Returns once the file is complete."""
+        if not self.recorded:
+            return
+        recording, seconds = self.recorded, self.recorder.seconds
+        self.recorder.stop()
+        self.recorded = self.recorded_call = None
+        self.recordings.finish(recording, seconds)
+        self._recording_changed()
+        self.tell("Recording saved")
+
+    def _recorder_failed(self, _recorder, text):
+        """What was recorded until now is kept."""
+        self.recorded = self.recorded_call = None
+        self._recording_changed()
+        self.tell(f"Recording stopped: {text}")
+
+    def _follow_recorded_call(self, events):
+        if not self.recorded:
+            return
+        call = next((c for c in self.telephony.calls if c.path == self.recorded_call), None)
+        # A new call can come on the path of one that ended.
+        if not call or any(c.path == call.path and event != "incoming" for event, c in events):
+            self.stop_recording()
+        else:
+            # On hold the phone's audio belongs to another call, or to no one.
+            self.recorder.pause(call.state != "active")
+
+    def _recording_changed(self):
+        self.window.recordings.update()
+        self.call_window.show_recording()
+        self._show_status()
 
     def _announce(self, call):
         note = Gio.Notification.new(self.display_name(call))
@@ -366,36 +631,91 @@ class App(Adw.Application):
         if call.number:
             note.add_button_with_target("Call back", "app.dial",
                                         GLib.Variant("s", call.number))
-        self.send_notification(f"missed{now.to_unix()}", note)
+        alert = f"missed{now.to_unix()}"
+        self._save("missed-alerts", [*self.config["missed-alerts"][-19:], alert])
+        self.send_notification(alert, note)
         # Shown at once; the next sync replaces it with the phone's own log.
         self.book.history.insert(0, HistoryEntry(
             call.name, call.number, "missed", now.format("%Y-%m-%dT%H:%M:%S")))
         self.window.show_book(self.book)
 
+    def clear_missed(self):
+        """The calls were looked at: their alerts, which the dock counts, can go."""
+        if self.config["missed-alerts"]:
+            for alert in self.config["missed-alerts"]:
+                self.withdraw_notification(alert)
+            self._save("missed-alerts", [])
+
+    def dismiss_missed(self, entry):
+        """Takes a missed call off the Home page. A later one from there shows again."""
+        old = (datetime.now() - timedelta(days=DAYS)).isoformat()
+        kept = {k: when for k, when in self.config["returned"].items() if when > old}
+        self._save("returned", kept | {number_key(entry.number): entry.when})
+        self.window.home.update()
+        self.window.show_missed()
+
+    # Text messages
+
+    def open_messages(self, again=False):
+        address = next(iter(self.telephony.gateways.values()), "")
+        if address and self.config["messages"]:
+            self.messages.open(address, again)
+
+    def _forget_messages(self):
+        for key in self.window.messages.fresh:
+            self.withdraw_notification("message" + key)
+        self.pending_message = ""
+        self.window.messages.forget()
+        self.messages.close(forget=True)
+
+    def _message_arrived(self, _messages, message):
+        page, key = self.window.messages, conversation_key(message.address)
+        if page.open_now == key:
+            return page.seen()
+        page.fresh.add(key)
+        page.update()
+        if self.link.connected:
+            return  # the phone's own notification of it comes that way
+        if self.locked and not self.config["show-text"]:
+            note = Gio.Notification.new("New message")
+        else:
+            note = Gio.Notification.new(
+                self.book.name_for(message.address) or message.name or message.address)
+            note.set_body(message.text[:300] or "Picture message")
+        note.set_default_action_and_target("app.show-message", GLib.Variant("s", key))
+        self.send_notification("message" + key, note)
+
+    def _show_message(self, key):
+        self.window_present()
+        if self.locked:
+            self.pending_message = key
+            return
+        self.pending_message = ""
+        if any(c.key == key for c in self.window.messages.conversations):
+            self.window.stack.set_visible_child_name("messages")
+            self.window.messages.show(key)
+
     # Phone notifications, from the KDE Connect app
 
     def pair_phone(self):
-        if self.locked:
-            return
-        if not available():
-            return self.tell("This needs the openssl and glib-networking packages")
-        PairDialog(self).present(self.window)
+        if not self.locked:
+            PanelDialog("Phone notifications", PairPanel(self)).present(self.window)
 
     def _link_changed(self, link):
         connected = link.connected
         if connected and connected is not self.link_peer:
             # The phone is about to send everything it still shows.
-            self._forget_notifications()
+            self._forget_notifications(coming_back=True)
         elif not link.paired:
             self._forget_notifications()
         self.link_peer = connected
         self.window.notifications.update()
         self._show_phone()
 
-    def _forget_notifications(self):
+    def _forget_notifications(self, coming_back=False):
         for key in self.window.notifications.rows:
             self.withdraw_notification("phone" + key)
-        self.window.notifications.forget()
+        self.window.notifications.forget(coming_back)
         self.window.show_badge()
 
     def _notified(self, _link, n):
@@ -438,6 +758,7 @@ class App(Adw.Application):
 
     def _refresh(self):
         self.sync_contacts(manual=True)
+        self.messages.refresh()
         self.link.request_notifications()
 
     # Phone connection
@@ -454,31 +775,96 @@ class App(Adw.Application):
     def connect_phones(self, manual=False):
         if self.telephony.gateways or not self.telephony.available:
             return
+        def not_there(_text):
+            self.starting = False
+            self.emit("state-changed")
+
+        def failed(text, phone):
+            self.connecting = ""
+            self.emit("state-changed")
+            if phone.address in self.phones.forgotten:
+                self.connect_phone_dialog()
+            elif not self.bluetooth.running:  # the pairing window tries again itself
+                self.tell(f"Could not connect to {phone.name}: {text}")
         for phone in self.phones.paired:
-            self.phones.connect_phone(phone, on_error=(
-                lambda text, p=phone: self.tell(f"Could not connect to {p.name}: {text}"))
-                if manual else None)
+            if manual:
+                self.connecting = phone.name
+            elif phone.address in self.phones.forgotten:
+                continue  # it would answer with a pairing request each time
+            self.phones.connect_phone(
+                phone, on_error=(lambda text, p=phone: failed(text, p)) if manual else not_there)
+        self.emit("state-changed")
+
+    def waiting_for(self, what):
+        """What still has to happen before the "calls" or "messages" can be shown the first
+        time, or "". Later on they are refreshed quietly."""
+        messages = what == "messages"
+        if messages and not self.config["messages"] or (
+                self.messages.found if messages else self.book.history):
+            return ""
+        if not self.telephony.gateways:
+            if self.connecting:
+                return f"Connecting to {self.connecting}…"
+            if self.starting and self.phones.attempts:
+                return f"Connecting to {self.phones.paired[0].name}…"
+            return ""
+        if self.syncing:
+            return ("Your messages load after the contacts and calls…" if messages
+                    else "Loading contacts and calls from your phone…")
+        if messages and self.messages.state == "loading":
+            return "Loading messages from your phone…"
+        return ""
+
+    def connect_phone_dialog(self):
+        if not self.locked and not (  # there already, or the setup is showing one
+                isinstance(self.window.get_visible_dialog(), PanelDialog)
+                or self.bluetooth.running):
+            PanelDialog("Connect phone", ConnectPanel(self)).present(self.window)
+
+    def _phone_asked(self, _bluetooth, phone):
+        """The phone removed the pairing and, as the two connected, offers a new one."""
+        if self.window.is_visible() and not self.locked:
+            self.connect_phone_dialog()
+            return
+        self.bluetooth.cancel()
+        note = Gio.Notification.new(f"{phone.name} has to be paired again")
+        note.set_body("Open PhoneDesk to pair it. Until then it cannot announce calls.")
+        note.set_default_action("app.open")
+        self.send_notification("pair-again", note)
 
     def banner_clicked(self):
         if self.telephony.calls:
             self.call_window.present()
-        else:
+        elif self.phones.paired and not self._forgotten():
             self.connect_phones(manual=True)
+        else:
+            self.connect_phone_dialog()
+
+    def _forgotten(self):
+        """Whether no paired phone knows this computer any more."""
+        return {p.address for p in self.phones.paired} <= self.phones.forgotten
 
     def _show_status(self):
         self._show_tray()
         self._show_phone()
         if self.telephony.calls:
-            self.window.show_status("Call in progress", "Show")
+            self.window.show_status("Call in progress" if not self.recorded else
+                                    "Recording paused" if self.recorder.paused
+                                    else "Recording this call", "Show")
         elif not self.telephony.available:
             self.window.show_status("Ubuntu's Bluetooth calling service is not running")
         elif self.telephony.gateways:
+            self.phones.forgotten -= set(self.telephony.gateways.values())
+            self.withdraw_notification("pair-again")
             self.window.show_status("")
+        elif self.phones.paired and self._forgotten():
+            self.window.show_status(f"{self.phones.paired[0].name} has to be paired again",
+                                    "Pair again")
         elif self.phones.paired:
             self.window.show_status(f"{self.phones.paired[0].name} is not connected",
                                     "Connect")
         else:
-            self.window.show_status("Pair your phone in Settings › Bluetooth")
+            self.window.show_status("No phone connected", "Connect phone")
 
     def _show_phone(self):
         address = next(iter(self.telephony.gateways.values()), "")
@@ -488,12 +874,18 @@ class App(Adw.Application):
                 else link.paired["name"] if link.paired else "No phone")
         self.window.show_phone(name, bool(address),
                                bool(link.connected) if link.paired else None)
+        self.window.show_greeting()  # follows the time of day
+        if address:
+            self.connecting, self.starting = "", False
+        self.emit("state-changed")
 
     def _show_tray(self):
         calls, connected = self.telephony.calls, bool(self.telephony.gateways)
         items = [("Phone connected" if connected else "Phone not connected", None), None]
         if calls:
             items.append(("Show call", self.call_window.present))
+        if self.recorded:
+            items.append(("Stop recording", self.stop_recording))
         items.append(("Open PhoneDesk", self.window_present))
         if self.passcode.is_set and not self.locked:
             items.append(("Lock now", self.lock))
@@ -509,9 +901,17 @@ class App(Adw.Application):
                 self.tell("Your phone is not connected")
             return
         self.syncing = True
+        self.emit("state-changed")
+        resets = self.resets
 
-        def done(contacts, history, error):
+        def done(contacts, history, starred, error):
             self.syncing = False
+            if resets != self.resets:
+                return
+            self.sync_result = ("The phone did not share its contacts" if error else
+                                f"{len(contacts)} phone numbers loaded")
+            self.open_messages()  # after the contacts: one question at a time on the phone
+            GLib.idle_add(lambda: self.emit("state-changed"))
             if error:
                 if manual:
                     self.tell("Could not read contacts. Allow contact access for this "
@@ -521,7 +921,9 @@ class App(Adw.Application):
                     self.sync_retries -= 1
                     GLib.timeout_add_seconds(30, lambda: self.sync_contacts() and False)
                 return
-            self.book.set(contacts, self.book.history if history is None else history)
+            self.synced_at = datetime.now()
+            self.book.set(contacts, self.book.history if history is None else history,
+                          self.book.starred if starred is None else starred)
             self.window.show_book(self.book)
             self.call_window.show_calls(self.telephony.calls)
             if manual:

@@ -1,0 +1,82 @@
+"""The window that tells how the phone is connected and what came from it."""
+from gi.repository import Adw, Gtk
+
+
+def many(count, what):
+    return f"{count} {what}{'' if count == 1 else 's'}"
+
+
+class ConnectionDialog(Adw.PreferencesDialog):
+    def __init__(self, app):
+        super().__init__(title="Connection", content_width=460, content_height=600)
+        self.app, self.rows = app, {}
+        page = Adw.PreferencesPage()
+        self.add(page)
+        for title, description, rows in (
+                ("Bluetooth", "For calls, contacts and text messages",
+                 ("Phone", "Status", "Contacts and calls", "Text messages",
+                  "Music and videos", "Phone's address")),
+                ("Wi-Fi", "For the phone's notifications, through KDE Connect and encrypted",
+                 ("Phone", "Status", "Phone's address")),
+                ("This computer", "", ("Bluetooth name", "KDE Connect name"))):
+            group = Adw.PreferencesGroup(title=title, description=description)
+            page.add(group)
+            for name in rows:
+                row = Adw.ActionRow(title=name, use_markup=False, subtitle_selectable=True,
+                                    css_classes=["property"])
+                group.add(row)
+                self.rows[title, name] = row
+        self.buttons = {}
+        for part, run in (("Bluetooth", app.banner_clicked), ("Wi-Fi", app.pair_phone)):
+            button = Gtk.Button(label="Connect", valign=Gtk.Align.CENTER)
+            button.connect("clicked", lambda _b, run=run: (self.force_close(), run()))
+            self.rows[part, "Status"].add_suffix(button)
+            self.buttons[part] = button
+        self._set("This computer", "Bluetooth name", "")
+        app.bluetooth.read_name(
+            lambda name, _own: self._set("This computer", "Bluetooth name", name))
+        self._set("This computer", "KDE Connect name", app.link.name)
+        messages = app.messages
+        handlers = [(app, app.connect("state-changed", self._show)),
+                    (messages, messages.connect("changed", self._show))]
+        self.connect("closed", lambda *_: [o.disconnect(h) for o, h in handlers])
+        self._show()
+
+    def _set(self, part, name, text):
+        row = self.rows[part, name]
+        row.set_subtitle(text)
+        row.set_visible(bool(text))
+
+    def _show(self, *_):
+        app, link = self.app, self.app.link
+        address = next(iter(app.telephony.gateways.values()), "")
+        paired = app.phones.paired
+        self._set("Bluetooth", "Phone", app.phones.name_for(address) if address
+                  else paired[0].name if paired else "")
+        self._set("Bluetooth", "Status", "Connected" if address
+                  else f"Connecting to {app.connecting}…" if app.connecting
+                  else "Not connected" if paired else "No phone paired")
+        self.buttons["Bluetooth"].set_visible(not address and not app.connecting)
+        self._set("Bluetooth", "Phone's address", address or (
+            paired[0].address if paired else ""))
+        book = app.book
+        self._set("Bluetooth", "Contacts and calls", "Loading…" if app.syncing else
+                  f"{many(len(book.contacts), 'phone number')} and "
+                  f"{many(len(book.history), 'recent call')}, loaded at {app.synced_at:%H:%M}"
+                  if app.synced_at else app.sync_result or "Not loaded")
+        state, count = app.messages.state, len(app.messages.found)
+        self._set("Bluetooth", "Text messages",
+                  "Off in Preferences" if not app.config["messages"]
+                  else "The phone did not share them" if state == "failed"
+                  else "Loading…" if state == "loading"
+                  else f"{many(count, 'message')} loaded" if count or state == "ready"
+                  else "Not loaded")
+        self._set("Bluetooth", "Music and videos", "Play on this computer"
+                  if app.config["media-sound"] else "Stay on the phone")
+        peer = link.connected
+        self._set("Wi-Fi", "Phone", link.paired["name"] if link.paired else "")
+        self._set("Wi-Fi", "Status", "Connected" if peer
+                  else "Not reachable: the phone must be on the same Wi-Fi" if link.paired
+                  else "Not set up")
+        self.buttons["Wi-Fi"].set_visible(not link.paired)
+        self._set("Wi-Fi", "Phone's address", peer.address if peer else "")

@@ -3,13 +3,18 @@ from datetime import datetime
 
 from gi.repository import Adw, Gtk
 
+from .connect import Panel
+from .link import available
+from .radar import Radar
+
 MAX_SHOWN = 100
 
 
 class NotificationRow(Gtk.ListBoxRow):
     def __init__(self, page, notification):
         super().__init__(activatable=False, selectable=False)
-        self.page, self.draft, self.replying = page, "", False
+        self.page = page
+        self.draft, self.replying = page.drafts.pop(notification.id, ("", False))
         self.show(notification)
 
     def show(self, n):
@@ -92,6 +97,7 @@ class NotificationsPage(Adw.Bin):
         super().__init__()
         self.app = app
         self.rows = {}
+        self.drafts = {}  # of rows that the phone is about to send again
         self.list = Gtk.ListBox(css_classes=["notices"], valign=Gtk.Align.START, margin_top=8,
                                 selection_mode=Gtk.SelectionMode.NONE)
         self.list.set_sort_func(lambda a, b: (b.notification.time > a.notification.time)
@@ -135,7 +141,12 @@ class NotificationsPage(Adw.Bin):
             self.list.remove(row)
         self.update()
 
-    def forget(self):
+    def forget(self, coming_back=False):
+        if coming_back:
+            self.drafts.update({key: (row.draft, row.replying)
+                                for key, row in self.rows.items() if row.draft})
+        else:
+            self.drafts = {}
         for key in list(self.rows):
             self.remove(key)
 
@@ -157,82 +168,71 @@ class NotificationsPage(Adw.Bin):
                 "its hotspot, with KDE Connect allowed to run in the background")
 
 
-class PairDialog(Adw.Dialog):
+class PairPanel(Panel):
+    """Pairs the KDE Connect app. The computer can be found only while this is shown."""
     def __init__(self, app):
-        super().__init__(title="Connect phone", content_width=380)
+        super().__init__()
         self.app, self.link = app, app.link
-        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=12,
-                           margin_bottom=24, margin_start=18, margin_end=18)
-        view = Adw.ToolbarView(content=self.box)
-        view.add_top_bar(Adw.HeaderBar())
-        self.set_child(view)
         self.error = ""
+        self._handlers = []
+        self.connect("map", self._start)
+        self.connect("unmap", self._stop)
+
+    @property
+    def done(self):
+        return bool(self.link.paired)
+
+    def _start(self, *_):
+        self._drawn, self.error = None, ""
         self._handlers = [self.link.connect("changed", lambda *_: self._show()),
                           self.link.connect("pairing-failed", self._failed)]
-        self.connect("closed", self._closed)
-        self.link.look(True)
+        if available():
+            self.link.look(True)
         self._show()
 
-    def _closed(self, *_):
+    def _stop(self, *_):
         for handler in self._handlers:
             self.link.disconnect(handler)
+        self._handlers = []
         self.link.look(False)
 
     def _failed(self, _link, text):
         self.error = text
         self._show()
 
-    def _label(self, text, *css):
-        self.box.append(Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER,
-                                  css_classes=list(css)))
-
-    def _buttons(self, *buttons):
-        row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        for label, css, run in buttons:
-            button = Gtk.Button(label=label, css_classes=["pill", *css])
-            button.connect("clicked", lambda _b, r=run: r())
-            row.append(button)
-        self.box.append(row)
-
     def _show(self):
-        while child := self.box.get_first_child():
-            self.box.remove(child)
-        if self.link.paired:
-            self._label(f"{self.link.paired['name']} is connected", "title-2")
-            self._label("If nothing arrives, open KDE Connect on the phone and give it "
-                        "access to notifications.")
-            self._buttons(("Done", ["suggested-action"], self.close))
-        elif self.link.pairing:
-            peer, _time, key, asked = self.link.pairing
-            self._label(peer.name, "title-2")
-            self._label("Continue only if the phone shows this same code:")
-            self._label(f"{key[:4]} {key[4:]}", "title-1", "monospace")
+        link, text = self.link, self.text
+        if link.paired:
+            self.draw("done", self.finished,
+                      text(f"{link.paired['name']} is connected", "title-2"),
+                      text("If nothing arrives, open KDE Connect on the phone and give it "
+                           "access to notifications", "dim-label"))
+        elif not available():
+            self.draw("missing", text("This needs the openssl and glib-networking packages",
+                                      "error"))
+        elif link.pairing:
+            peer, _time, key, asked = link.pairing
             if asked:
-                self._buttons(("Cancel", [], self.link.cancel_pairing),
-                              ("Codes match", ["suggested-action"], self.link.accept_pairing))
+                self.draw(("code", key), *self.code(
+                    peer.name, key, ("Cancel", [], link.cancel_pairing),
+                    ("Codes match", ["suggested-action"], link.accept_pairing)))
             else:
-                self._label("Then accept the request on the phone.")
-                self._buttons(("Cancel", [], self.link.cancel_pairing))
+                parts = self.code(peer.name, key, ("Cancel", [], link.cancel_pairing))
+                self.draw(("code", key), *parts[:-1],
+                          text("Then accept the request on the phone", "dim-label"), parts[-1])
         else:
-            self._label("Install KDE Connect from the Play Store and open it, with the phone "
-                        "on the same Wi-Fi as this computer or as its hotspot.")
-            if self.error:
-                self._label(self.error, "error")
-            phones = [p for p in self.link.found if p.type in ("phone", "tablet")]
-            if phones:
-                group = Adw.PreferencesGroup()
-                for peer in phones:
-                    row = Adw.ActionRow(title=peer.name, use_markup=False,
-                                        subtitle=peer.address)
-                    pair = Gtk.Button(label="Pair", valign=Gtk.Align.CENTER,
-                                      css_classes=["suggested-action"])
-                    pair.connect("clicked", lambda _b, p=peer: self._pair(p))
-                    row.add_suffix(pair)
-                    group.add(row)
-                self.box.append(group)
-            else:
-                self.box.append(Adw.Spinner(height_request=32))
-                self._label("Looking for your phone…", "dim-label")
+            phones = [p for p in link.found if p.type in ("phone", "tablet")]
+            self.draw(("search", self.error, tuple(id(p) for p in phones)),
+                      lambda: Radar("preferences-system-notifications-symbolic",
+                                    150 if phones else 200),
+                      text("Choose your phone" if phones else "Looking for KDE Connect…",
+                           "title-2"),
+                      text(self.error, "error") if self.error else
+                      text("Install KDE Connect from the Play Store and open it, with the phone "
+                           "on the same Wi-Fi as this computer or as its hotspot", "dim-label"),
+                      *([self.choices([(p.name, p.address, "Pair",
+                                        lambda p=p: self._pair(p)) for p in phones])]
+                        if phones else []))
 
     def _pair(self, peer):
         self.error = ""

@@ -1,7 +1,73 @@
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GLib, Gtk
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))
+
+
+APPEARANCES = (("Same as Ubuntu", "system"), ("Light", "light"), ("Dark", "dark"))
+
+
+class WarningDialog(Adw.AlertDialog):
+    """A warning whose safe answer is the default, and what closing it means. The other
+    answer can be given only after some seconds, if wait is set."""
+    def __init__(self, heading, text, points, stay, go, on_go, wait=0):
+        super().__init__(heading=heading, body=text, prefer_wide_layout=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      css_classes=["warning-points"])
+        for point in points:
+            line = Gtk.Box(spacing=12)
+            line.append(Gtk.Image(icon_name="dialog-warning-symbolic", valign=Gtk.Align.START))
+            line.append(Gtk.Label(label=point, xalign=0, wrap=True, hexpand=True))
+            box.append(line)
+        self.set_extra_child(box)
+        self.add_response("stay", stay)
+        self.add_response("go", go)
+        self.set_response_appearance("stay", Adw.ResponseAppearance.SUGGESTED)
+        self.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
+        self.set_default_response("stay")
+        self.set_close_response("stay")
+        self.connect("response", lambda _d, answer: on_go(answer == "go"))
+        self.go, self.left, self._timer = go, wait, 0
+        if wait:
+            self._count()
+            self._timer = GLib.timeout_add(1000, self._tick)
+            self.connect("closed", lambda *_: self._timer and GLib.source_remove(self._timer))
+
+    def _count(self):
+        self.set_response_label("go", f"{self.go} ({self.left})" if self.left else self.go)
+        self.set_response_enabled("go", not self.left)
+
+    def _tick(self):
+        self.left -= 1
+        self._count()
+        if self.left:
+            return GLib.SOURCE_CONTINUE
+        self._timer = 0
+        return GLib.SOURCE_REMOVE
+
+
+def recording_warning(on_answer):
+    return WarningDialog(
+        "Recording calls can be illegal", "Before you turn it on, check the law where you are "
+        "and where the other person is.", (
+            "Many countries require you to tell the other person, or to get their consent, "
+            "before you record.",
+            "Recording without it can lead to fines, claims for damages or criminal charges.",
+            "PhoneDesk does not tell the other person. That is up to you, on every call.",
+            "Recordings are not encrypted, and you are responsible for how they are kept and "
+            "shared."),
+        # Short: with the count, a longer one would widen the window until it is over.
+        "Don't Enable", "Enable", on_answer, wait=5)
+
+
+def passcode_warning(on_answer):
+    return WarningDialog(
+        "Remove the passcode?", "PhoneDesk will no longer lock. Anyone who can use this "
+        "computer while you are logged in will be able to:", (
+            "Read your text messages, including codes from banks and other services.",
+            "Send messages and make calls from your number, at your cost.",
+            "See your contacts, calls and phone notifications, and play your recordings."),
+        "Keep Passcode", "Remove…", on_answer, wait=5)
 
 
 class PasscodeDialog(Adw.Dialog):
@@ -52,6 +118,47 @@ class PasscodeDialog(Adw.Dialog):
         self.on_done()
 
 
+class ResetDialog(Adw.AlertDialog):
+    """Confirms a reset. Asks for the passcode, which the reset removes."""
+    def __init__(self, app, on_done):
+        phones = " and ".join(p.name for p in app.phones.paired)
+        recordings = len(app.recordings.all())
+        super().__init__(
+            heading="Reset PhoneDesk?",
+            body=(f"{phones} will be disconnected and forgotten in this computer's Bluetooth. "
+                  if phones else "")
+            + "Notifications are unpaired, and your preferences, passcode and Start at login "
+            "are cleared. Nothing on the phone is deleted."
+            + (f"\n\nYour {recordings} call recordings will be deleted for good."
+               if recordings > 1 else "\n\nYour call recording will be deleted for good."
+               if recordings else ""))
+        self.app, self.on_done = app, on_done
+        self.add_response("cancel", "Cancel")
+        self.add_response("reset", "Reset")
+        self.set_response_appearance("reset", Adw.ResponseAppearance.DESTRUCTIVE)
+        self.set_close_response("cancel")
+        self.entry = None
+        if app.passcode.is_set:
+            self.entry = Gtk.PasswordEntry(placeholder_text="Passcode", show_peek_icon=True)
+            self.entry.connect("changed", lambda e: self.set_response_enabled(
+                "reset", bool(e.get_text())))
+            self.set_response_enabled("reset", False)
+            self.set_extra_child(self.entry)
+        self.connect("response", self._answered)
+
+    def _answered(self, _dialog, answer):
+        if answer != "reset" or self.app.locked:
+            return
+        if self.entry and not self.app.passcode.check(self.entry.get_text()):
+            wait = self.app.passcode.wait()
+            return self.on_done(f"Too many tries. Wait {wait} s." if wait
+                                else "Wrong passcode. Nothing was reset.")
+        if self.app.telephony.calls:
+            return self.on_done("End the call first. Nothing was reset.")
+        self.app.reset(lambda error: self.on_done(
+            error and f"Bluetooth could not forget the phone: {error}. Your settings were kept."))
+
+
 class Preferences(Adw.PreferencesDialog):
     def __init__(self, app):
         super().__init__(title="Preferences")
@@ -61,16 +168,47 @@ class Preferences(Adw.PreferencesDialog):
 
         general = Adw.PreferencesGroup(title="General")
         page.add(general)
+        name = Adw.EntryRow(title="Your name", text=app.config["name"], show_apply_button=True)
+        name.connect("apply", lambda r: app.set_option("name", r.get_text().strip()[:40]))
+        general.add(name)
+        looks = [key for _l, key in APPEARANCES]
+        look = Adw.ComboRow(title="Appearance", model=Gtk.StringList.new(
+            [label for label, _k in APPEARANCES]))
+        if app.config["appearance"] in looks:
+            look.set_selected(looks.index(app.config["appearance"]))
+        look.connect("notify::selected", lambda r, _p: app.set_option(
+            "appearance", looks[r.get_selected()]))
+        general.add(look)
         for title, subtitle, value, changed in (
                 ("Start at login", "Runs in the background, ready for calls",
                  app.autostart, app.set_autostart),
                 ("Ring on this computer", "", app.config["ring"],
                  lambda on: app.set_option("ring", on)),
-                ("Keep the phone connected", "Reconnects when the phone is in range",
-                 app.config["auto-connect"], lambda on: app.set_option("auto-connect", on))):
-            row = Adw.SwitchRow(title=title, subtitle=subtitle, active=value)
-            row.connect("notify::active", lambda r, _p, f=changed: f(r.get_active()))
-            general.add(row)
+                ("Echo cancellation", "Keeps the other person from hearing themselves",
+                 app.config["echo-cancel"], lambda on: app.set_option("echo-cancel", on)),
+                ("Keypad sounds", "", app.config["key-sounds"],
+                 lambda on: app.set_option("key-sounds", on))):
+            general.add(self._switch(title, subtitle, value, changed))
+
+        bluetooth = Adw.PreferencesGroup(title="Bluetooth")
+        page.add(bluetooth)
+        self.name = Adw.EntryRow(title="This computer's Bluetooth name", sensitive=False,
+                                 show_apply_button=True)
+        self.name.connect("apply", self._rename)
+        bluetooth.add(self.name)
+        bluetooth.add(self._switch(
+            "Text messages", "Read and send the phone's SMS here",
+            app.config["messages"], lambda on: app.set_option("messages", on)))
+        bluetooth.add(self._switch(
+            "Play the phone's media here", "Music and videos, besides calls",
+            app.config["media-sound"], lambda on: app.set_option("media-sound", on)))
+        bluetooth.add(self._switch(
+            "Keep the phone connected", "Reconnects when the phone is in range",
+            app.config["auto-connect"], lambda on: app.set_option("auto-connect", on)))
+        bluetooth.set_description("All your Bluetooth devices see the name; a phone may keep "
+                                  "showing the old one for a while. Leave it empty to go back "
+                                  "to the original.")
+        self._show_name()
 
         phone = Adw.PreferencesGroup(title="Phone notifications")
         page.add(phone)
@@ -88,13 +226,21 @@ class Preferences(Adw.PreferencesDialog):
         self.connect("closed", lambda *_: app.link.disconnect(handler))
         self._show_phone()
 
+        recording = Adw.PreferencesGroup(title="Call recording")
+        page.add(recording)
+        self.recording = self._switch(
+            "Allow recording calls", "Adds a Record button to the call window. Nothing is "
+            "recorded until you press it.", app.config["recording"], self._set_recording)
+        recording.add(self.recording)
+
         security = Adw.PreferencesGroup(
             title="Security", description="Hides contacts, recent calls and notifications, and "
             "prevents calling out. Incoming calls can always be answered.")
         page.add(security)
         self.passcode = Adw.ActionRow(title="Passcode")
         self.remove_button = Gtk.Button(label="Remove", valign=Gtk.Align.CENTER)
-        self.remove_button.connect("clicked", lambda *_: self._edit(remove=True))
+        self.remove_button.connect("clicked", lambda *_: passcode_warning(
+            lambda remove: remove and self._edit(remove=True)).present(self))
         self.set_button = Gtk.Button(valign=Gtk.Align.CENTER)
         self.set_button.connect("clicked", lambda *_: self._edit())
         self.passcode.add_suffix(self.remove_button)
@@ -108,7 +254,60 @@ class Preferences(Adw.PreferencesDialog):
         self.after.connect("notify::selected", lambda r, _p: app.set_option(
             "lock-after", minutes[r.get_selected()]))
         security.add(self.after)
+        reset = Adw.PreferencesGroup()
+        page.add(reset)
+        row = Adw.ActionRow(title="Reset PhoneDesk",
+                            subtitle="Forgets the phone and all settings, and deletes recordings")
+        button = Gtk.Button(label="Reset…", valign=Gtk.Align.CENTER,
+                            css_classes=["destructive-action"])
+        button.connect("clicked", lambda *_: ResetDialog(app, self._reset_done).present(self))
+        row.add_suffix(button)
+        reset.add(row)
         self._update()
+
+    @staticmethod
+    def _switch(title, subtitle, value, changed):
+        row = Adw.SwitchRow(title=title, subtitle=subtitle, active=value)
+        row.connect("notify::active", lambda r, _p: changed(r.get_active()))
+        return row
+
+    def _set_recording(self, on):
+        if not on or self.app.config["recording"]:
+            if on != self.app.config["recording"]:
+                self.app.set_option("recording", on)
+            return
+
+        def answered(agreed):
+            if agreed and not self.app.locked:
+                self.app.set_option("recording", True)
+            self.recording.set_active(self.app.config["recording"])
+        self.recording.set_active(False)  # on only once the warning was accepted
+        recording_warning(answered).present(self)
+
+    def _show_name(self):
+        def show(name, _own):
+            # Without the apply button for a moment: this is no change to apply.
+            self.name.set_show_apply_button(False)
+            self.name.set_text(name)
+            self.name.set_show_apply_button(True)
+            self.name.set_sensitive(bool(name))
+        self.app.bluetooth.read_name(show)
+
+    def _rename(self, row):
+        def done(error):
+            self._show_name()
+            self.add_toast(Adw.Toast(use_markup=False, title=(
+                f"The Bluetooth name was not changed: {error}" if error else
+                "Bluetooth name changed")))
+        # Bluetooth allows 248 bytes; phones cut names off much earlier.
+        self.app.set_bluetooth_name(row.get_text().strip()[:40], done)
+
+    def _reset_done(self, error):
+        if error:
+            return self.add_toast(Adw.Toast(title=error, use_markup=False, timeout=8))
+        self.force_close()  # it still shows the old settings
+        self.app.tell("PhoneDesk was reset. To finish, forget this computer in the phone's "
+                      "Bluetooth settings too.")
 
     def _show_phone(self):
         link = self.app.link

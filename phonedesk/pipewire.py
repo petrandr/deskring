@@ -7,6 +7,8 @@ import os
 import subprocess
 import sys
 
+from .echo import CLEANED, MICROPHONE, SPEAKER
+
 MICROPHONE_RULE = """monitor.bluez.rules = [
   {
     matches = [
@@ -32,7 +34,10 @@ class Audio:
     voice_out: list = field(default_factory=list)  # streams with the caller's voice
     voice_in: list = field(default_factory=list)   # streams with ours
     speakers_in_use: list = field(default_factory=list)
-    microphones_in_use: list = field(default_factory=list)
+    microphones_in_use: list = field(default_factory=list)  # behind the echo canceller too
+    echo: dict = field(default_factory=dict)  # the echo canceller's nodes, name -> id
+    default_microphone: str = ""  # what WirePlumber's rule gives calls
+    speaker_name: str = ""        # the one in use
 
 
 def dump():
@@ -50,7 +55,8 @@ def read(objects):
     def devices(kind):
         found = [(p.get("node.name", ""), (p.get("node.description") or p.get("node.name", ""))
                   .removesuffix(" Analog Stereo"))
-                 for p in nodes.values() if p.get("media.class") == kind]
+                 for p in nodes.values() if p.get("media.class") == kind
+                 and p.get("node.name") != CLEANED]
         count = Counter(label for _name, label in found)
         return sorted((Device(name, label if count[label] == 1 else f"{label} ({name})",
                               name.startswith("bluez_"))
@@ -60,12 +66,24 @@ def read(objects):
         return [i for i, p in nodes.items() if p.get("media.class") == kind
                 and p.get("api.bluez5.profile") == "headset-audio-gateway"]
     out, into = voice("Stream/Output/Audio"), voice("Stream/Input/Audio")
+    echo = {p["node.name"]: i for i, p in nodes.items()
+            if p.get("node.name") in (CLEANED, MICROPHONE, SPEAKER)}
+
+    def feeding(streams):
+        return {n["output-node-id"] for n in links
+                if n.get("input-node-id") in streams and n.get("output-node-id") in nodes}
+    microphones = feeding(into)
+    if echo.get(CLEANED) in microphones:
+        microphones = microphones - {echo[CLEANED]} | feeding([echo.get(MICROPHONE)])
+    speakers = sorted({n["input-node-id"] for n in links
+                       if n.get("output-node-id") in out and n.get("input-node-id") in nodes
+                       and nodes[n["input-node-id"]].get("media.class") == "Audio/Sink"})
     return Audio(
         devices("Audio/Sink"), devices("Audio/Source"), out, into,
-        sorted({n["input-node-id"] for n in links
-                if n.get("output-node-id") in out and n.get("input-node-id") in nodes}),
-        sorted({n["output-node-id"] for n in links
-                if n.get("input-node-id") in into and n.get("output-node-id") in nodes}))
+        speakers, sorted(microphones), echo,
+        next((str(nodes[i]["target.object"]) for i in into
+              if nodes[i].get("target.object")), ""),
+        nodes[speakers[0]].get("node.name", "") if speakers else "")
 
 
 def route(stream, device_name):
@@ -79,6 +97,61 @@ def route(stream, device_name):
                               timeout=5).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def recording_links(objects, voice, microphone, address=""):
+    """What to change so that a call is recorded: ([(port, port) to link], [links to remove]).
+
+    voice and microphone are the names of the two recording nodes. They get the ports that
+    the call itself uses at this moment, whichever devices those belong to. address: the
+    phone's, in case two are connected."""
+    nodes = {o["id"]: (o.get("info") or {}).get("props") or {}
+             for o in objects if o.get("type", "").endswith(":Node")}
+    ports, links = {}, {}  # port -> (node, direction, monitor), link -> (port, port)
+    for o in objects:
+        info = o.get("info") or {}
+        if o.get("type", "").endswith(":Port"):
+            props = info.get("props") or {}
+            ports[o["id"]] = (props.get("node.id"), info.get("direction"),
+                              bool(props.get("port.monitor")))
+        elif o.get("type", "").endswith(":Link"):
+            links[o["id"]] = info.get("output-port-id"), info.get("input-port-id")
+
+    def ports_of(wanted, direction):
+        return sorted(i for i, (node, way, monitor) in ports.items()
+                      if node in wanted and way == direction and not monitor)
+
+    def streams(kind):
+        found = {i: p for i, p in nodes.items() if p.get("media.class") == kind
+                 and p.get("api.bluez5.profile") == "headset-audio-gateway"}
+        ours = [i for i, p in found.items()
+                if p.get("api.bluez5.address", "").lower() == address.lower()]
+        return ours or list(found)
+    into_call = ports_of(streams("Stream/Input/Audio"), "input")
+    sources = {
+        voice: ports_of(streams("Stream/Output/Audio"), "output"),
+        microphone: sorted({out for out, into in links.values() if into in into_call})}
+    wanted, recording = set(), []
+    for name, found in sources.items():
+        targets = ports_of([i for i, p in nodes.items() if p.get("node.name") == name], "input")
+        recording += targets
+        if found:
+            # One source goes to both channels, which the recorder averages.
+            wanted |= {(found[min(i, len(found) - 1)], port)
+                       for i, port in enumerate(targets)}
+    current = {pair: link for link, pair in links.items() if pair[1] in recording}
+    return (sorted(wanted - set(current)),
+            sorted(link for pair, link in current.items() if pair not in wanted))
+
+
+def change_links(add, remove):
+    for args in [["-d", str(link)] for link in remove] + [
+            [str(out), str(into)] for out, into in add]:
+        try:
+            subprocess.run(["pw-link", *args], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # tried again a second later
 
 
 def set_up_microphone(config_dir):

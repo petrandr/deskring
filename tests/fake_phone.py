@@ -88,7 +88,8 @@ class FakePhone:
         self.connected = connected
         for path in list(self.calls):
             self.remove(path)
-        args = (("InterfacesAdded", GLib.Variant("(oa{sa{sv}})", (AG, {}))) if connected else
+        args = (("InterfacesAdded", GLib.Variant("(oa{sa{sv}})", (AG, {
+            NAME + ".AudioGateway1": {"Address": GLib.Variant("s", "00:00:00:00:00:01")}}))) if connected else
                 ("InterfacesRemoved", GLib.Variant("(oas)", (AG, []))))
         self.bus.emit_signal(None, ROOT, "org.freedesktop.DBus.ObjectManager", *args)
 

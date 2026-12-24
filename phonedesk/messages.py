@@ -1,0 +1,447 @@
+"""The phone's text messages, over Bluetooth (MAP, through BlueZ's obexd).
+
+They are kept in memory only. One session stays open while the phone is connected, so
+that the phone can report new messages; everything asked of it runs in a thread."""
+from dataclasses import dataclass, replace
+from datetime import datetime
+import os
+import queue
+import re
+import tempfile
+import threading
+import time
+
+from gi.repository import Gio, GLib, GObject
+
+from .contacts import OBEX, digits, number_key
+from .errors import error_text
+
+ACCESS, MESSAGE = OBEX + ".MessageAccess1", OBEX + ".Message1"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+FIRST, LATER = 200, 25        # messages of each folder to ask for
+CUT = 250                     # bytes: a listed text this long may be only the beginning
+POLL_SECONDS = 60             # until the phone has reported a message by itself...
+QUIET_POLL_SECONDS = 300      # ...and then
+READ_AT_ONCE = 30
+
+
+@dataclass(frozen=True)
+class Message:
+    id: str
+    address: str  # the other person's
+    name: str     # as the phone knows them
+    text: str
+    when: str     # ISO local time
+    mine: bool
+    read: bool = True
+    picture: bool = False
+    cut: bool = False
+    state: str = ""  # "sending", or "passed" once the phone has it
+
+
+def conversation_key(address):
+    """One for each person, however the number is written. Companies send from names."""
+    if re.fullmatch(r"[+\d\s()./-]+", address) and digits(address):
+        return number_key(address)
+    return address.strip().casefold()
+
+
+def can_reply(address):
+    return bool(re.fullmatch(r"\+?[\d\s()./-]{2,}", address.strip()))
+
+
+def message_from(path, props, mine):
+    side = "Recipient" if mine else "Sender"
+    text = props.get("Subject", "")
+    try:
+        when = datetime.strptime(props.get("Timestamp", "")[:15], "%Y%m%dT%H%M%S").isoformat()
+    except ValueError:
+        when = ""
+    return Message(path, props.get(side + "Address") or props.get(side, ""),
+                   props.get(side, ""), text, when, mine, bool(props.get("Read", True)) or mine,
+                   props.get("Type", "").lower() == "mms", len(text.encode()) >= CUT)
+
+
+def bmessage(number, text):
+    """A text message in the format that phones take."""
+    text = re.sub(r"\r\n|\r|\n", "\r\n", text)
+    text = re.sub(r"^(/*END:MSG)", r"/\1", text, flags=re.M)  # not the end yet
+    body = f"BEGIN:MSG\r\n{text}\r\nEND:MSG\r\n"
+    return ("BEGIN:BMSG\r\nVERSION:1.0\r\nSTATUS:READ\r\nTYPE:SMS_GSM\r\n"
+            "FOLDER:telecom/msg/outbox\r\nBEGIN:BENV\r\nBEGIN:VCARD\r\nVERSION:2.1\r\n"
+            f"N:\r\nTEL:{number}\r\nEND:VCARD\r\nBEGIN:BBODY\r\nCHARSET:UTF-8\r\n"
+            f"LENGTH:{len(body.encode())}\r\n{body}END:BBODY\r\nEND:BENV\r\n"
+            "END:BMSG\r\n").encode()
+
+
+def text_of(data):
+    """The text in a message in that format."""
+    parts = re.findall(rb"BEGIN:MSG\r?\n(.*?)\r?\nEND:MSG\r?\n", data, re.S)
+    text = b"\n".join(parts).decode("utf-8", "replace").replace("\r\n", "\n")
+    return re.sub(r"^/(/*END:MSG)", r"\1", text, flags=re.M)
+
+
+@dataclass(frozen=True)
+class Conversation:
+    key: str
+    address: str
+    name: str
+    messages: tuple  # oldest first
+
+    @property
+    def last(self):
+        return self.messages[-1]
+
+    @property
+    def unread(self):
+        return [m for m in self.messages if not m.read]
+
+
+def conversations_from(messages):
+    """Newest first."""
+    groups = {}
+    for message in sorted(messages, key=lambda m: m.when):
+        groups.setdefault(conversation_key(message.address), []).append(message)
+    found = [Conversation(key, m[-1].address, next((x.name for x in reversed(m) if x.name), ""),
+                          tuple(m)) for key, m in groups.items() if key]
+    return sorted(found, key=lambda c: c.last.when, reverse=True)
+
+
+class Phone:
+    """The session with the phone. Its methods block and run in the thread."""
+    def __init__(self, bus):
+        self.bus, self.address, self.session = bus, "", ""
+
+    def call(self, path, interface, method, args=None, timeout=30000):
+        return self.bus.call_sync(OBEX, path, interface, method, args, None,
+                                  Gio.DBusCallFlags.NONE, timeout, None).unpack()
+
+    def open(self, address):
+        self.close()
+        # Long timeout: the phone may be asking its owner for permission.
+        session, = self.call("/org/bluez/obex", OBEX + ".Client1", "CreateSession",
+                             GLib.Variant("(sa{sv})", (address, {
+                                 "Target": GLib.Variant("s", "map")})), 60000)
+        self.address, self.session = address, session
+        self.call(session, ACCESS, "SetFolder", GLib.Variant("(s)", ("/telecom/msg",)))
+
+    def close(self):
+        session, self.session = self.session, ""
+        if session:
+            try:
+                self.call("/org/bluez/obex", OBEX + ".Client1", "RemoveSession",
+                          GLib.Variant("(o)", (session,)), 5000)
+            except GLib.Error:
+                pass
+
+    def ensure(self, address):
+        """The phone may have ended the session; it does not ask its owner again."""
+        try:
+            if self.session and self.address == address:
+                self.call(self.session, PROPERTIES, "Get", GLib.Variant(
+                    "(ss)", (OBEX + ".Session1", "Destination")), 5000)
+                return
+        except GLib.Error:
+            self.session = ""
+        self.open(address)
+
+    def listing(self, folder, count):
+        found, = self.call(self.session, ACCESS, "ListMessages", GLib.Variant(
+            "(sa{sv})", (folder, {"MaxCount": GLib.Variant("q", count),
+                                  "SubjectLength": GLib.Variant("y", 255)})))
+        return [message_from(path, props, folder == "sent") for path, props in found.items()]
+
+    def _finish(self, transfer):
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                status, = self.call(transfer, PROPERTIES, "Get", GLib.Variant(
+                    "(ss)", (OBEX + ".Transfer1", "Status")), 5000)
+            except GLib.Error:
+                return  # obexd drops the object once it is finished
+            if status == "complete":
+                return
+            if status == "error" or time.monotonic() > deadline:
+                raise RuntimeError("The phone did not take it" if status == "error"
+                                   else "The phone did not answer")
+            time.sleep(0.05)
+
+    @staticmethod
+    def _file(data=b""):
+        """In memory, not on disk, and only for this user."""
+        folder = os.path.join(GLib.get_user_runtime_dir(), "phonedesk")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        handle, path = tempfile.mkstemp(dir=folder, prefix="message")
+        with os.fdopen(handle, "wb") as f:
+            f.write(data)
+        return path
+
+    def text(self, message_id):
+        path = self._file()
+        try:
+            transfer, _props = self.call(message_id, MESSAGE, "Get",
+                                         GLib.Variant("(sb)", (path, False)))
+            self._finish(transfer)
+            with open(path, "rb") as f:
+                return text_of(f.read())
+        finally:
+            os.unlink(path)
+
+    def mark_read(self, message_id):
+        self.call(message_id, PROPERTIES, "Set", GLib.Variant(
+            "(ssv)", (MESSAGE, "Read", GLib.Variant("b", True))))
+
+    def send(self, number, text):
+        path = self._file(bmessage(number, text))
+        try:
+            transfer, _props = self.call(self.session, ACCESS, "PushMessage", GLib.Variant(
+                "(ssa{sv})", (path, "outbox", {})))
+            self._finish(transfer)
+        finally:
+            os.unlink(path)
+
+
+class Messages(GObject.Object):
+    __gsignals__ = {
+        "changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
+        "arrived": (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+    }
+
+    def __init__(self, bus, busy=lambda: False):
+        """busy() tells when the phone is better left alone, as in a call."""
+        super().__init__()
+        self.bus, self._busy = bus, busy
+        self.state = "off"  # or loading, ready, failed
+        self.address = ""
+        self.found = {}     # id -> Message
+        self._sent = 0
+        self._sending = {}  # id -> whom to tell if the phone leaves meanwhile
+        self._round = 0     # answers to earlier rounds are not wanted any more
+        self._asked = set()  # ids whose whole text was asked for
+        self._heard, self._heard_timer = set(), 0
+        self._reports = False
+        self._refreshing = False
+        self._last = 0
+        if bus:
+            self._phone, self._jobs = Phone(bus), queue.SimpleQueue()
+            bus.signal_subscribe(OBEX, "org.freedesktop.DBus.ObjectManager", "InterfacesAdded",
+                                 None, None, Gio.DBusSignalFlags.NONE, self._added)
+            threading.Thread(target=self._work, daemon=True).start()
+            GLib.timeout_add_seconds(20, self._poll)
+
+    def _work(self):
+        while True:
+            job, on_done, round_ = self._jobs.get()
+            value, error = None, ""
+            try:
+                value = job(self._phone)
+            except (GLib.Error, OSError, RuntimeError, ValueError) as e:
+                error = error_text(e) or "The phone did not answer"
+
+            def answer(on_done=on_done, value=value, error=error, round_=round_):
+                if on_done and round_ == self._round:
+                    on_done(value, error)
+                return GLib.SOURCE_REMOVE
+            GLib.idle_add(answer)
+
+    def _ask(self, job, on_done=None):
+        self._jobs.put((job, on_done, self._round))
+
+    def _set_state(self, state):
+        self.state = state
+        self.emit("changed")
+
+    @property
+    def conversations(self):
+        return conversations_from(self.found.values())
+
+    # Loading
+
+    def open(self, address, again=False):
+        """Loads the messages of a phone that has just connected. If it refused, only
+        again=True asks once more: its owner would get a question each time."""
+        if not self.bus or address == self.address and (
+                self.state in ("loading", "ready") or self.state == "failed" and not again):
+            return
+        if address != self.address:
+            self.found = {}
+        self._round += 1
+        self.address, self._refreshing, self._reports = address, False, False
+        self._asked = set()
+        self._set_state("loading")
+        self._ask(lambda phone: phone.open(address))
+
+        def loaded(folder, ready):
+            def done(messages, error):
+                if self.state != "loading":
+                    return
+                if error:
+                    return self._set_state("failed")
+                self._merge(folder, messages)
+                self._last = time.monotonic()
+                self._set_state("ready" if ready else "loading")
+            return done
+        for folder in ("inbox", "sent"):
+            self._ask(lambda phone, f=folder: phone.listing(f, FIRST) if phone.session else
+                      self._refused(), loaded(folder, folder == "sent"))
+
+    @staticmethod
+    def _refused():
+        raise RuntimeError("The phone does not share its messages")
+
+    def close(self, forget=False):
+        """The phone left. What was loaded can still be read, unless forget."""
+        if not self.bus:
+            return
+        self._round += 1
+        if forget:
+            self.found, self.address = {}, ""
+        else:
+            self.found = {i: m for i, m in self.found.items() if m.state != "sending"}
+        self._ask(lambda phone: phone.close())
+        self._refreshing = False
+        sending, self._sending = self._sending, {}
+        self._set_state("off")
+        for on_error in sending.values():
+            if not forget:
+                on_error("The phone disconnected. Check on the phone whether it was sent")
+
+    def refresh(self):
+        if self.state != "ready" or self._refreshing:
+            return
+        self._refreshing, address = True, self.address
+
+        def both(phone):
+            phone.ensure(address)
+            return phone.listing("inbox", LATER), phone.listing("sent", LATER)
+
+        def done(value, error):
+            self._refreshing, self._last = False, time.monotonic()
+            if error:
+                return self._set_state("failed")
+            known = set(self.found)
+            self._merge("inbox", value[0])
+            self._merge("sent", value[1])
+            self.emit("changed")
+            for message in sorted(value[0], key=lambda m: m.when):
+                if message.id not in known and not message.read:
+                    self.emit("arrived", self.found[message.id])
+        self._ask(both, done)
+
+    def _merge(self, folder, messages):
+        mine, listed = folder == "sent", {m.id: m for m in messages}
+        since = min((m.when for m in messages), default="")
+        kept = {}
+        for i, m in self.found.items():
+            if m.state:
+                # One of ours shows up in the list once the phone has sent it.
+                if mine and any(n.id not in self.found and n.text[:100] == m.text[:100].replace(
+                        "\n", " ") and conversation_key(n.address) == conversation_key(m.address)
+                        for n in messages):
+                    continue
+            elif m.mine == mine and m.when > since and i not in listed:
+                continue  # deleted on the phone
+            kept[i] = m
+        for i, m in listed.items():
+            old = kept.get(i)
+            if old:  # what was found out here stays
+                m = replace(m, read=m.read or old.read, **(
+                    {"text": old.text, "cut": False} if m.cut and not old.cut else {}))
+            kept[i] = m
+        self.found = kept
+
+    def _poll(self):
+        wait = QUIET_POLL_SECONDS if self._reports else POLL_SECONDS
+        if time.monotonic() - self._last >= wait - 5 and not self._busy():
+            self.refresh()
+        return GLib.SOURCE_CONTINUE
+
+    def _added(self, _bus, _sender, _path, _interface, _signal, args):
+        path, interfaces = args.unpack()
+        if MESSAGE in interfaces and self.state == "ready":
+            self._heard.add(path)
+            if not self._heard_timer:
+                self._heard_timer = GLib.timeout_add(700, self._listen)
+
+    def _listen(self):
+        """Listing messages announces them too; only one that is new came from the phone."""
+        if self._refreshing:
+            return GLib.SOURCE_CONTINUE
+        self._heard_timer, heard = 0, self._heard
+        self._heard = set()
+        if heard - set(self.found):
+            self._reports = True
+            self.refresh()
+        return GLib.SOURCE_REMOVE
+
+    # Reading and writing
+
+    def read(self, conversation, mark=True):
+        """Loads what was cut off, and marks the messages as read, on the phone too."""
+        if self.state != "ready":
+            return
+        for message in reversed(conversation.messages[-100:]):
+            if message.cut and message.id not in self._asked:
+                self._asked.add(message.id)
+
+                def whole(text, error, i=message.id):
+                    if not error and text and i in self.found:
+                        self.found[i] = replace(self.found[i], text=text, cut=False)
+                        self.emit("changed")
+                self._ask(lambda phone, i=message.id: phone.text(i), whole)
+        unread = conversation.unread[-READ_AT_ONCE:] if mark else []
+        for message in unread:
+            self.found[message.id] = replace(message, read=True)
+            self._ask(lambda phone, i=message.id: phone.mark_read(i))
+        if unread:
+            self.emit("changed")
+
+    def read_all(self, on_done):
+        """Marks everything as read, on the phone too. Calls on_done(how many failed)."""
+        unread = [m for m in self.found.values() if not m.read]
+        if self.state != "ready" or not unread:
+            return
+        answers = []
+
+        def answered(error, message):
+            answers.append(bool(error))
+            now = self.found.get(message.id)
+            if error and now:
+                self.found[message.id] = replace(now, read=False)
+            if len(answers) == len(unread):
+                self.emit("changed")
+                on_done(sum(answers))
+        for message in unread:
+            self.found[message.id] = replace(message, read=True)
+            self._ask(lambda phone, i=message.id: phone.mark_read(i),
+                      lambda _value, error, m=message: answered(error, m))
+        self.emit("changed")
+
+    def send(self, address, text, on_error):
+        """Calls on_error(text) if the phone did not take it."""
+        if self.state != "ready":
+            return on_error("Your phone is not connected")
+        self._sent += 1
+        key, phone_address = f"sending{self._sent}", self.address
+        self.found[key] = Message(key, address, "", text,
+                                  datetime.now().isoformat(timespec="seconds"), True,
+                                  state="sending")
+        self._sending[key] = on_error
+        self.emit("changed")
+
+        def push(phone):
+            phone.ensure(phone_address)
+            phone.send(re.sub(r"[^\d+]", "", address), text)
+
+        def done(_value, error):
+            self._sending.pop(key, None)
+            if error:
+                self.found.pop(key, None)
+                self.emit("changed")
+                return on_error(error)
+            if key in self.found:
+                self.found[key] = replace(self.found[key], state="passed")
+            self.emit("changed")
+            for seconds in (2, 10):  # if the phone does not report it
+                GLib.timeout_add_seconds(seconds, lambda: self.refresh() and False)
+        self._ask(push, done)

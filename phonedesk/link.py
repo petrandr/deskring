@@ -367,6 +367,15 @@ class PhoneLink(GObject.Object):
         self._stop()
         self.emit("changed")
 
+    def reset(self):
+        """Unpairs and drops this computer's own identity: next time it is a new device."""
+        self.look(False)
+        self.unpair()
+        try:
+            os.unlink(os.path.join(self.folder, "identity.json"))
+        except FileNotFoundError:
+            pass
+
     def request_notifications(self):
         self._send("kdeconnect.notification.request", request=True)
 
@@ -441,7 +450,8 @@ class PhoneLink(GObject.Object):
 
     def _tick(self):
         self._ticks += 1
-        if not self.connected and (self.looking or self._ticks % 6 == 0):
+        # A phone connects anew whenever it hears us, which would disturb its pairing.
+        if not self.found and (self.looking or self._ticks % 6 == 0):
             self._announce()
         return GLib.SOURCE_CONTINUE
 
@@ -464,7 +474,9 @@ class PhoneLink(GObject.Object):
         kind, body = parse(data) or ("", {})
         now = time.monotonic()
         # The phone has just announced itself: answer, so that it connects at once.
-        if (kind == IDENTITY and self.may_connect(_text(body, "deviceId"))
+        device = _text(body, "deviceId")
+        if (kind == IDENTITY and self.may_connect(device)
+                and not any(p.ready and p.id == device for p in self.peers)
                 and now - self._last_answer.get(address, -9) > 3):
             if len(self._last_answer) > 200:
                 self._last_answer.clear()
@@ -495,6 +507,9 @@ class PhoneLink(GObject.Object):
                     and peer.certificate == self.paired["certificate"])
 
     def arrived(self, peer):
+        if (self.pairing and self.pairing[0].id == peer.id
+                and self.pairing[0].certificate == peer.certificate):
+            self.pairing = (peer, *self.pairing[1:])
         for other in list(self.peers):  # the phone reconnected
             if other is not peer and other.id == peer.id and other.ready:
                 other.close()

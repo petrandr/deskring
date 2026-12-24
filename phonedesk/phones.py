@@ -1,4 +1,6 @@
-"""Paired phones, through BlueZ. Connects only the calling profile."""
+"""Paired phones, through BlueZ. Connects only the calling profile.
+
+The phone adds its media sound by itself, as to any speaker; that is closed again."""
 from dataclasses import dataclass
 
 from gi.repository import Gio, GLib, GObject
@@ -8,6 +10,12 @@ from .errors import error_text
 BLUEZ = "org.bluez"
 DEVICE = "org.bluez.Device1"
 CALLS_PROFILE = "0000111f-0000-1000-8000-00805f9b34fb"  # Handsfree Audio Gateway
+MEDIA_PROFILE = "0000110a-0000-1000-8000-00805f9b34fb"  # Audio Source: the phone's side
+MEDIA_CHANNEL = "0000110b-0000-1000-8000-00805f9b34fb"  # Audio Sink: this computer's side
+TRANSPORT = "org.bluez.MediaTransport1"
+KEY_MISSING = "key-missing"  # in BlueZ's error when the phone has removed the pairing
+ERRORS = {"page-timeout": "it is out of range, or its Bluetooth is off",
+          "adapter-not-powered": "Bluetooth is off on this computer"}
 
 
 @dataclass(frozen=True)
@@ -20,12 +28,16 @@ class Phone:
 class Phones(GObject.Object):
     __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
 
-    def __init__(self, bus):
+    def __init__(self, bus, media=False):
+        """media: whether the phone may play its music and videos here"""
         super().__init__()
+        self.media = media
+        self._closing = set()  # media channels
+        self.forgotten = set()  # addresses of phones that no longer know this computer
         self.bus = bus
         self.paired = []
         self._pending = 0
-        self._connecting = set()
+        self._connecting = {}  # path -> who wants to know of a failure
         if bus:
             for signal in ("InterfacesAdded", "InterfacesRemoved", "PropertiesChanged"):
                 bus.signal_subscribe(BLUEZ, None, signal, None, None,
@@ -53,28 +65,108 @@ class Phones(GObject.Object):
                 if (d.get("Paired") and d.get("Icon") == "phone"
                         and CALLS_PROFILE in d.get("UUIDs", [])):
                     paired.append(Phone(path, d["Address"], d.get("Alias", "Phone")))
+            self.forgotten &= {p.address for p in paired}
             if paired != self.paired:
                 self.paired = paired
                 self.emit("changed")
+            self._close_media({path: i[TRANSPORT].get("Device") for path, i in objects.items()
+                               if i.get(TRANSPORT, {}).get("UUID") == MEDIA_CHANNEL})
         self.bus.call(BLUEZ, "/", "org.freedesktop.DBus.ObjectManager",
                       "GetManagedObjects", None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 5000, None, done)
 
+    def _close_media(self, channels):
+        self._closing &= set(channels)
+        for channel, device in channels.items():
+            if (not self.media and channel not in self._closing
+                    and any(p.path == device for p in self.paired)):
+                self._closing.add(channel)
+                # The next one may have the same name.
+                self._media_profile("DisconnectProfile", device,
+                                    lambda c=channel: self._closing.discard(c))
+
+    def _media_profile(self, method, path, on_done=lambda: None):
+        def done(bus, result):
+            try:
+                bus.call_finish(result)
+                on_done()
+            except GLib.Error:
+                pass  # not connected, or gone by itself
+        self.bus.call(BLUEZ, path, DEVICE, method, GLib.Variant("(s)", (MEDIA_PROFILE,)),
+                      None, Gio.DBusCallFlags.NONE, 20000, None, done)
+
+    def set_media(self, on, connected=()):
+        """connected: addresses of the phones that are here now"""
+        self.media = on
+        if not self.bus:
+            return
+        if on:
+            for phone in self.paired:
+                if phone.address in connected:
+                    self._media_profile("ConnectProfile", phone.path)
+        else:
+            self._closing.clear()
+            self.refresh()
+
     def name_for(self, address):
         return next((p.name for p in self.paired if p.address == address), "Phone")
 
+    def forget_all(self, on_done):
+        """Unpairs every phone, then calls on_done(error), with "" if all went well."""
+        waiting, errors = set(self.paired), []
+        if not waiting:
+            return on_done("")
+
+        def forget(phone):
+            def done(bus, result):
+                try:
+                    bus.call_finish(result)
+                except GLib.Error as error:
+                    if Gio.DBusError.get_remote_error(error) != BLUEZ + ".Error.DoesNotExist":
+                        errors.append(error_text(error))
+                waiting.discard(phone)
+                if not waiting:
+                    self.refresh()
+                    on_done(errors[0] if errors else "")
+            adapter = phone.path.rpartition("/")[0]
+            self.bus.call(BLUEZ, adapter, "org.bluez.Adapter1", "RemoveDevice",
+                          GLib.Variant("(o)", (phone.path,)), None,
+                          Gio.DBusCallFlags.NONE, 20000, None, done)
+        for phone in list(waiting):
+            forget(phone)
+
+    def lost(self, phone):
+        """The phone no longer knows this computer."""
+        self.forgotten.add(phone.address)
+        self.emit("changed")
+
+    @property
+    def attempts(self):
+        """Whether any phone is being connected to."""
+        return bool(self._connecting)
+
     def connect_phone(self, phone, on_error=None):
         if phone.path in self._connecting:
+            if on_error:
+                self._connecting[phone.path].append(on_error)
             return
-        self._connecting.add(phone.path)
+        self._connecting[phone.path] = [on_error] if on_error else []
 
         def done(bus, result):
-            self._connecting.discard(phone.path)
+            waiting = self._connecting.pop(phone.path)
+            text = ""
             try:
                 bus.call_finish(result)
             except GLib.Error as error:
-                if on_error:
-                    on_error(error_text(error))
+                text = error_text(error)
+            if (KEY_MISSING in text) != (phone.address in self.forgotten) and (
+                    not text or KEY_MISSING in text):
+                self.forgotten ^= {phone.address}
+                self.emit("changed")
+            if text:
+                text = next((t for key, t in ERRORS.items() if key in text), text)
+                for on_error in waiting:
+                    on_error(text)
         self.bus.call(BLUEZ, phone.path, DEVICE, "ConnectProfile",
                       GLib.Variant("(s)", (CALLS_PROFILE,)), None,
                       Gio.DBusCallFlags.NONE, 40000, None, done)

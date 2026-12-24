@@ -17,7 +17,8 @@
 .count { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 99px;
   min-width: 12px; padding: 1px 6px; font-size: 0.8em; font-weight: 700; }
 .phone-card { background: color-mix(in srgb, currentColor 5%, transparent);
-  border-radius: 14px; padding: 12px; margin: 10px; }
+  border-radius: 14px; padding: 12px; margin: 10px; font-weight: normal; }
+.phone-card:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .dot { min-width: 8px; min-height: 8px; border-radius: 99px;
   background: color-mix(in srgb, currentColor 35%, transparent); }
 .dot.on { background: #2dbd78; }
@@ -32,8 +33,19 @@
 row:hover .row-call, .row-call:focus-visible { opacity: 1; }
 row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent); }
 .missed { color: var(--error-color); }
+.play { color: var(--accent-color); min-width: 40px; min-height: 40px; padding: 0;
+  background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent); }
+.play:hover { background: color-mix(in srgb, var(--accent-bg-color) 24%, transparent); }
+
+.star { color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0;
+  transition: opacity 120ms; }
+.star.on, row:hover .star, .star:focus-visible { opacity: 1; }
+.star.on { color: #d99a00; }
+.person { padding: 20px 10px 16px 10px; border-radius: 18px; transition: all 140ms; }
+.person:hover { background: color-mix(in srgb, var(--accent-bg-color) 12%, var(--card-bg-color)); }
 
 /* Keypad */
+.to-keypad { border-radius: 99px; padding: 4px 14px; }
 .number { font-size: 26px; font-weight: 500; min-height: 52px; background: transparent;
   box-shadow: none; outline: none; }
 .number > text { caret-color: transparent; }  /* ready to type without a blinking line */
@@ -51,10 +63,34 @@ row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%,
 .answer:disabled { opacity: 0.4; }
 .dial { padding: 0; min-width: 68px; min-height: 68px; -gtk-icon-size: 24px; }
 
+/* Home */
+.home-title { font-size: 24px; font-weight: 800; }
+.see-all { color: var(--accent-color); font-size: 0.85em; min-height: 26px; padding: 0 10px; }
+.home-person { padding: 8px 4px; border-radius: 14px; }
+.home-rows { border-radius: 14px; padding: 4px; }
+.home-rows > row { border-radius: 11px; padding: 8px 10px; }
+
 /* Notifications */
 .notice { border-radius: 14px; padding: 14px; }
 .notices { background: transparent; }
 .notices > row { padding: 0; margin: 0 16px 10px 16px; background: transparent; }
+
+/* Messages */
+.conversations > row { border-radius: 12px; padding: 8px 10px; margin: 1px 6px; }
+.conversations > row:selected { background: color-mix(in srgb, var(--accent-bg-color) 16%,
+  transparent); }
+.dot.new { background: var(--accent-bg-color); }
+.chat-header { padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); }
+.bubble { padding: 8px 13px; border-radius: 18px; }
+.bubble.theirs { background: color-mix(in srgb, currentColor 8%, transparent);
+  border-bottom-left-radius: 5px; }
+.bubble.mine { background: var(--accent-bg-color); color: var(--accent-fg-color);
+  border-bottom-right-radius: 5px; }
+.bubble.mine selection { background: rgba(255, 255, 255, 0.35); color: white; }
+.bubble.faint { font-style: italic; }
+.bubble-time { font-size: 0.72em; }
+.compose { min-height: 40px; border-radius: 99px; padding: 0 14px; }
 
 /* Call window: always dark, whatever the desktop's style */
 .call-window { color: #f2f7f4;
@@ -74,6 +110,16 @@ row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%,
 .control:hover { background: rgba(255, 255, 255, 0.21); }
 .control:checked { background: #f2f7f4; color: #143a2b; }
 .big { padding: 0; min-width: 68px; min-height: 68px; -gtk-icon-size: 26px; }
+.record { background: rgba(255, 255, 255, 0.1); color: #f2f7f4; border-radius: 99px;
+  padding: 4px 14px; font-weight: 500; }
+.record:hover { background: rgba(255, 255, 255, 0.18); }
+.record-dot { min-width: 10px; min-height: 10px; border-radius: 99px; background: #ff5964; }
+.record.on { background: var(--call-red); color: white; }
+.record.on:hover { background: color-mix(in srgb, var(--call-red) 86%, white); }
+.record.on .record-dot { background: white; animation: blink 1.6s ease-in-out infinite; }
+.record.paused { background: rgba(255, 255, 255, 0.1); }
+.record.paused .record-dot { background: #ff5964; animation: none; }
+@keyframes blink { 50% { opacity: 0.25; } }
 .device > button { background: rgba(255, 255, 255, 0.1); color: #f2f7f4; border-radius: 99px;
   padding: 4px 14px; font-weight: 500; }
 .device > button:hover { background: rgba(255, 255, 255, 0.18); }
@@ -89,3 +135,57 @@ row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%,
 /* Lock screen */
 .lock-title { font-size: 24px; font-weight: 700; }
 .passcode { min-height: 44px; border-radius: 12px; font-size: 16px; }
+
+/* The pulsing circles shown while searching, connecting and loading */
+.radar .ring, .radar .wave { border-radius: 9999px; }
+.radar .ring { background: color-mix(in srgb, var(--call-green) 20%, transparent);
+  animation: breathe 2.4s ease-in-out infinite; }
+.radar .middle { animation-delay: 0.15s; }
+.radar .outer { animation-delay: 0.3s; }
+.radar .wave { background: color-mix(in srgb, var(--call-green) 26%, transparent);
+  animation: wave 2.8s ease-out infinite; }
+.radar .late { animation-delay: 1.4s; }
+.radar .core { border-radius: 9999px; color: white;
+  background: linear-gradient(to bottom, #34c27d, #157347);
+  box-shadow: inset 0 0 0 3px var(--call-green), inset 0 0 0 5px rgba(255, 255, 255, 0.75),
+    0 6px 24px color-mix(in srgb, var(--call-green) 45%, transparent); }
+.radar.done .ring { animation: none; }
+.radar.done .wave { animation: none; opacity: 0; }
+@keyframes breathe { 0% { transform: scale(0.94); } 50% { transform: scale(1.05); }
+  100% { transform: scale(0.94); } }
+@keyframes wave { from { transform: scale(0.4); opacity: 0.8; }
+  to { transform: scale(1); opacity: 0; } }
+
+/* Setup */
+.setup { background: radial-gradient(circle at 50% 38%,
+  color-mix(in srgb, var(--call-green) 13%, var(--window-bg-color)) 0%,
+  var(--window-bg-color) 62%); }
+.setup headerbar { background: transparent; box-shadow: none; }
+.setup-title { font-size: 28px; font-weight: 800; }
+.step { min-width: 8px; min-height: 8px; border-radius: 99px;
+  background: color-mix(in srgb, currentColor 22%, transparent); transition: all 220ms; }
+.step.past { background: color-mix(in srgb, var(--accent-bg-color) 55%, transparent); }
+.step.now { min-width: 26px; background: var(--accent-bg-color); }
+.code { font-size: 38px; font-weight: 700; letter-spacing: 4px; font-feature-settings: "tnum"; }
+.look { padding: 12px; border-radius: 18px; background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 15%, transparent); }
+.look:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.look:checked { background: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent-bg-color); }
+.preview { border-radius: 10px; min-width: 150px; min-height: 100px; }
+.preview .screen { padding: 14px 10px; }
+.preview .screen.light { background: #f6f7f6; }
+.preview .screen.dark { background: #232624; }
+.preview .bar { min-width: 34px; min-height: 10px; border-radius: 99px; background: #1f9d63; }
+.preview .line { min-width: 52px; min-height: 7px; border-radius: 99px; background: #c9cfcb; }
+.preview .dark .line { background: #4b524d; }
+.preview .short { min-width: 36px; }
+
+/* Greeting */
+.greeting { padding: 6px 20px 10px 20px; }
+.greeting .who { font-size: 20px; font-weight: 800; }
+
+/* Warnings */
+.warning-points { background: color-mix(in srgb, var(--warning-bg-color) 16%, transparent);
+  border-radius: 14px; padding: 14px; }
+.warning-points image { color: var(--warning-color); }

@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import tempfile
@@ -11,13 +12,16 @@ from gi.repository import Gio, GLib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
+from fake_bluez import BUDS, PHONE, FakeBluez  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
+from phonedesk.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
 from phonedesk.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
                                 HistoryEntry, contacts_from, history_from)
 from phonedesk import pipewire  # noqa: E402
 from phonedesk.passcode import Passcode  # noqa: E402
+from phonedesk.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
 from phonedesk.pipewire import Device, read  # noqa: E402
-from phonedesk.sound import is_silent  # noqa: E402
+from phonedesk.sound import RATE, TONES, is_silent, tone  # noqa: E402
 from phonedesk.telephony import Telephony  # noqa: E402
 from phonedesk.tracker import Call, CallTracker  # noqa: E402
 
@@ -104,6 +108,24 @@ class ContactsTest(unittest.TestCase):
         self.assertEqual(clean_number("+357 (99) 12-34 56"), "+35799123456")
         self.assertEqual(clean_number("99+1"), "991")
         self.assertEqual(clean_number("hello"), "")
+
+
+class ToneTest(unittest.TestCase):
+    def test_every_key_has_its_two_notes(self):
+        self.assertEqual("".join(TONES), "123456789*0#")
+        self.assertEqual((TONES["5"], TONES["#"]), ((770, 1336), (941, 1477)))
+
+        def strength(samples, note):
+            turn = [2 * math.pi * note * i / RATE for i in range(len(samples))]
+            return math.hypot(sum(s * math.cos(t) for s, t in zip(samples, turn)),
+                              sum(s * math.sin(t) for s, t in zip(samples, turn)))
+        notes = sorted({n for pair in TONES.values() for n in pair})
+        for key in "15#":
+            samples = tone(key)
+            loudest = sorted(notes, key=lambda n: strength(samples, n))[-2:]
+            self.assertEqual(sorted(loudest), sorted(TONES[key]))
+            self.assertLess(max(samples), 32767 * 0.25)
+            self.assertLess(abs(samples[0]) + abs(samples[-1]), 200)  # no click
 
 
 class MicrophoneRuleTest(unittest.TestCase):
@@ -231,6 +253,177 @@ class TelephonyTest(unittest.TestCase):
             bus.set_exit_on_close(False)
             bus.close_sync()
         self.dbus.down()
+
+    def bluetooth(self, **options):
+        bluez, found = FakeBluez(self.buses[0], paired=False, **options), Bluetooth(self.buses[1])
+        found.events = []
+        for name in ("paired", "failed"):
+            found.connect(name, lambda _b, value, n=name: found.events.append((n, value)))
+        found.start()
+        self.until(lambda: found.known)
+        return bluez, found
+
+    def test_finding_and_pairing_a_phone(self):
+        bluez, found = self.bluetooth()
+        self.until(lambda: bluez.searching)
+        self.assertEqual(found.phones, [])  # the earbuds are not offered
+        bluez.appear()
+        self.until(lambda: found.phones)
+        for yes in (False, True):
+            found.pair(found.phones[0])
+            self.until(lambda: found.code)
+            self.assertEqual((found.code, bluez.searching), ("012345", False))
+            found.answer(yes)
+            self.until(lambda: found.events)
+            kind, value = found.events.pop()
+            self.assertEqual(kind, "paired" if yes else "failed")
+        self.assertEqual((value.name, bluez.answers), ("Test phone", [False, True]))
+        self.until(lambda: bluez.trusted and found.phones[0].paired)
+        found.stop()
+        self.until(lambda: not bluez.agent and not bluez.searching)
+
+    def test_leaving_cancels_pairing(self):
+        bluez, found = self.bluetooth()
+        bluez.appear()
+        self.until(lambda: found.phones)
+        found.pair(found.phones[0])
+        self.until(lambda: found.code)
+        found.stop()
+        self.until(lambda: not bluez.agent and not bluez.pairing)
+        self.assertEqual((found.events, found.pairing, found.code), ([], None, None))
+        self.assertFalse(bluez.devices[PHONE][3])
+
+    def test_bluetooth_off(self):
+        bluez, found = self.bluetooth(powered=False)
+        self.assertTrue(found.adapter and not found.powered and not bluez.searching)
+        found.turn_on()
+        self.until(lambda: found.powered and bluez.searching)
+        found.stop()
+
+    def test_only_the_phone_being_paired_may_ask(self):
+        _bluez, found = self.bluetooth()
+        with self.assertRaises(GLib.Error):
+            answer = []
+            self.buses[0].call(
+                self.buses[1].get_unique_name(), AGENT_PATH, "org.bluez.Agent1",
+                "RequestAuthorization", GLib.Variant("(o)", ("/other",)), None,
+                Gio.DBusCallFlags.NONE, 3000, None, lambda b, r: answer.append((b, r)))
+            self.until(lambda: answer)
+            answer[0][0].call_finish(answer[0][1])
+        self.assertIsNone(found.code)
+        found.stop()
+
+    def test_the_phones_media_stays_on_the_phone(self):
+        bluez = FakeBluez(self.buses[0])
+        bluez.media = {PHONE + "/fd0": PHONE, BUDS + "/fd1": BUDS}  # connected already
+        phones = Phones(self.buses[1])
+        self.until(lambda: bluez.closed)
+        bluez.open_media(PHONE)  # at once again, under the same name
+        self.until(lambda: len(bluez.closed) == 2)
+        self.assertEqual(bluez.closed, [(PHONE, MEDIA_PROFILE)] * 2)
+        self.assertEqual(bluez.media, {BUDS + "/fd1": BUDS})
+        phones.set_media(True, [phones.paired[0].address])
+        self.until(lambda: PHONE + "/fd0" in bluez.media)
+        waited = time.monotonic() + 0.7
+        self.until(lambda: time.monotonic() > waited)
+        self.assertEqual(len(bluez.closed), 2)
+        phones.set_media(False)
+        self.until(lambda: len(bluez.closed) == 3)
+
+    def test_a_phone_that_removed_the_pairing(self):
+        bluez, found = self.bluetooth()
+        phones, errors = Phones(self.buses[1]), []
+        bluez.appear()
+        bluez.devices[PHONE][3] = True
+        bluez.changed()
+        self.until(lambda: phones.paired and found.phones and found.phones[0].paired)
+        phone = phones.paired[0]
+
+        def connect(error):
+            bluez.error, bluez.message = "org.bluez.Error.Failed", error
+            phones.connect_phone(phone, errors.append)
+            self.until(lambda: errors)
+            bluez.error = ""
+            return errors.pop()
+        self.assertIn("out of range", connect("br-connection-page-timeout"))
+        self.assertEqual(phones.forgotten, set())
+        connect("br-connection-key-missing")
+        self.assertEqual(phones.forgotten, {phone.address})
+        connect("br-connection-page-timeout")  # says nothing about the pairing
+        self.assertEqual(phones.forgotten, {phone.address})
+
+        found.pair_again(found.phones[0])
+        self.until(lambda: not found.phones and not phones.paired)
+        self.assertEqual((phones.forgotten, found.pairing, found.again.address),
+                         (set(), None, phone.address))
+        bluez.devices[PHONE] = ["Test phone", "phone", [CALLS_PROFILE], False]
+        bluez.changed()  # its Bluetooth settings were opened
+        self.until(lambda: found.code)
+        found.answer(True)
+        self.until(lambda: found.events and phones.paired)
+        self.assertEqual((found.events[0][0], found.again), ("paired", None))
+        found.stop()
+
+    def test_a_known_phone_begins_a_new_pairing(self):
+        bluez, answers, events = FakeBluez(self.buses[0]), [], []
+        phones, bluetooth = Phones(self.buses[1]), Bluetooth(self.buses[1])
+        for name in ("asked", "paired", "lost"):
+            bluetooth.connect(name, lambda _b, phone, n=name: events.append((n, phone.path)))
+        bluetooth.listen(lambda: phones.paired)
+        self.until(lambda: phones.paired and bluez.default_agent)
+
+        def ask(path):
+            bluez.ask_again(path, answers.append)
+            self.until(lambda: events or answers)
+        ask(BUDS)  # not a phone
+        self.assertEqual((answers.pop(), events), (False, []))
+        for yes in (True, False):
+            ask(PHONE)
+            self.assertEqual((events, bluetooth.code), ([("asked", PHONE)], "012345"))
+            bluetooth.start()  # the window with the code opens, and closes
+            bluetooth.answer(yes) if yes else bluetooth.stop()
+            self.until(lambda: answers)
+            self.assertEqual((answers.pop(), events.pop()[0]),
+                             (yes, "paired" if yes else "lost"))
+            self.assertIsNone(bluetooth.pairing)
+            bluetooth.stop()
+            events.clear()
+        self.assertTrue(bluez.agent)  # still listening
+
+    def test_bluetooth_name(self):
+        bluez, bluetooth = FakeBluez(self.buses[0]), Bluetooth(self.buses[1])
+        answers = []
+
+        def rename(*args, **options):
+            bluetooth.rename(*args, lambda *answer: answers.append(answer), **options)
+            self.until(lambda: answers)
+            return answers.pop(), bluez.alias
+        self.assertEqual(rename("PhoneDesk"), (("", "laptop", True), "PhoneDesk"))
+        self.assertEqual(rename("Desk"), (("", "PhoneDesk", False), "Desk"))
+        self.assertEqual(rename("", only_if="PhoneDesk")[1], "Desk")  # changed elsewhere
+        self.assertEqual(rename("", only_if="Desk")[1], "laptop")
+        bluez.error = "org.bluez.Error.Failed"
+        self.assertEqual(rename("PhoneDesk"), (("Not today", "laptop", True), "laptop"))
+
+    def test_forgetting_the_phone(self):
+        bluez, answers = FakeBluez(self.buses[0]), []
+        phones = Phones(self.buses[1])
+        self.until(lambda: phones.paired)
+        bluez.error = "org.bluez.Error.Failed"
+        phones.forget_all(answers.append)
+        self.until(lambda: answers)
+        self.assertEqual(answers.pop(), "Not today")
+        bluez.error = "org.bluez.Error.DoesNotExist"  # removed in Settings meanwhile
+        phones.forget_all(answers.append)
+        self.until(lambda: answers)
+        self.assertEqual(answers.pop(), "")
+        self.assertIn(PHONE, bluez.devices)
+        bluez.error = ""
+        phones.forget_all(answers.append)
+        self.until(lambda: answers and not phones.paired)
+        self.assertEqual((answers, list(bluez.devices)), ([""], [BUDS]))
+        phones.forget_all(answers.append)  # nothing left to forget
+        self.assertEqual(answers, ["", ""])
 
     def until(self, condition):
         deadline = time.monotonic() + 5

@@ -1,31 +1,29 @@
 """Main window: recent calls, contacts, the keypad and notifications."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
-from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 from .callwindow import keypad
-from .contacts import clean_number, digits
+from .contacts import clean_number, digits, number_key
+from .homepage import HomePage, calls_to_return
 from .lockpage import LockPage
+from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
+from .radar import Radar
+from .recordingspage import RecordingsPage
+from .setup import SetupPage
+from .words import day_text
 
 DIRECTIONS = {"missed": ("call-missed-symbolic", "Missed"),
               "received": ("call-incoming-symbolic", "Incoming"),
               "dialed": ("call-outgoing-symbolic", "Outgoing")}
-NARROW = 620
-
-
-def day_text(when, today):
-    if when == today:
-        return "Today"
-    if when == today - timedelta(days=1):
-        return "Yesterday"
-    if today - timedelta(days=7) < when < today:
-        return f"{when:%A}"
-    return f"{when.day} {when:%B}" + (f" {when.year}" if when.year != today.year else "")
+NARROW, MEDIUM = 620, 800
 
 
 class Item(GObject.Object):
     """A row: a person, or one or more calls with the same person."""
+    favorite = GObject.Property(type=bool, default=False)
+
     def __init__(self, title, subtitle, numbers, section, order, icon="", missed=False,
                  trailing="", initials=True, count=1):
         super().__init__()
@@ -44,7 +42,7 @@ def call_items(book, today=None):
     groups = []
     for h in book.history:
         when = datetime.fromisoformat(h.when) if h.when else None
-        key = (when and when.date(), digits(h.number)[-8:], h.direction == "missed")
+        key = (when and when.date(), number_key(h.number), h.direction == "missed")
         if groups and groups[-1][0] == key:
             groups[-1][2].append(h)
         else:
@@ -70,7 +68,7 @@ def contact_items(book):
     items, letters = [], {}
     for order, (name, numbers) in enumerate(people.items()):
         # The same number is often stored twice, written differently.
-        numbers = list({digits(n)[-8:]: (n, k) for n, k in reversed(numbers)}.values())[::-1]
+        numbers = list({number_key(n): (n, k) for n, k in reversed(numbers)}.values())[::-1]
         letter = name[:1].upper() if name[:1].isalpha() else "#"
         number, kind = numbers[0]
         subtitle = (f"{len(numbers)} numbers" if len(numbers) > 1
@@ -86,32 +84,48 @@ class MainWindow(Adw.ApplicationWindow):
                          default_height=640, width_request=360, height_request=480,
                          hide_on_close=True)
         self.app = app
+        self.focus_before = self.new_message = None  # from before the lock
         self.stack = Adw.ViewStack(vexpand=True)
         self.notifications = NotificationsPage(app)
+        self.messages = Adw.Bin()  # filled below: the page reports to this window
+        self.home = HomePage(app, self)
         for name, title, icon, page in (
-                ("recents", "Recent", "document-open-recent-symbolic", self._recents_page()),
+                ("home", "Home", "go-home-symbolic", self.home),
+                ("recents", "Calls", "call-start-symbolic", self._recents_page()),
+                ("keypad", "Keypad", "input-dialpad-symbolic", Gtk.ScrolledWindow(
+                    child=self._keypad_page(), hscrollbar_policy=Gtk.PolicyType.NEVER)),
+                ("favorites", "Favorites", "starred-symbolic", self._favorites_page()),
                 ("contacts", "Contacts", "system-users-symbolic", self._contacts_page()),
-                ("keypad", "Keypad", "input-dialpad-symbolic", self._keypad_page()),
+                ("messages", "Messages", "mail-unread-symbolic", self.messages),
                 ("notifications", "Notifications", "preferences-system-notifications-symbolic",
                  self.notifications)):
-            tab = self.stack.add_titled_with_icon(page, name, title, icon)
-        self.notifications_tab = tab
+            self.stack.add_titled_with_icon(page, name, title, icon)
 
         self.split = Adw.OverlaySplitView(
             sidebar=self._sidebar(), content=self._content(), min_sidebar_width=220,
             max_sidebar_width=240, sidebar_width_fraction=0.28)
+        self.messages.set_child(MessagesPage(app, self))
+        self.messages = self.messages.get_child()
+        self.lock_page = LockPage(app.passcode, app.unlock)
+        # No fade: locking must hide everything at once. A hidden page must not set the width.
+        self.pages = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.pages.add_named(self.split, "app")
+        self.pages.add_named(self.lock_page, "locked")
+        self.setup = SetupPage(app)
+        self.pages.add_named(self.setup, "setup")
+        medium = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {MEDIUM}sp"))
+        medium.add_setter(self.messages.split, "collapsed", True)
+        self.add_breakpoint(medium)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {NARROW}sp"))
         for target, name, value in ((self.split, "collapsed", True),
                                     (self.split, "show-sidebar", False),
                                     (self.switcher, "reveal", True),
-                                    (self.narrow_menu, "visible", True)):
+                                    (self.narrow_menu, "visible", True),
+                                    (self.setup.progress, "visible", False),
+                                    (self.messages.split, "collapsed", True)):
             narrow.add_setter(target, name, value)
         self.add_breakpoint(narrow)
-
-        self.lock_page = LockPage(app.passcode, app.unlock)
-        self.pages = Gtk.Stack()  # no fade: locking must hide everything at once
-        self.pages.add_named(self.split, "app")
-        self.pages.add_named(self.lock_page, "locked")
+        self.show_home()
         self.toasts = Adw.ToastOverlay(child=self.pages)
         self.set_content(self.toasts)
         self.connect("close-request", lambda *_: app.lock() and False)
@@ -119,13 +133,28 @@ class MainWindow(Adw.ApplicationWindow):
         activity.connect("event", lambda *_: app.touch() and False)
         self.add_controller(activity)
         self.stack.connect("notify::visible-child-name", self._page_changed)
+        app.connect("state-changed", self._show_waiting)
+        self.connect("notify::is-active", lambda *_: (
+            self.messages.seen(), self._calls_opened(), self.home.update()))
         self._page_changed()
+
+    def show_home(self):
+        self.pages.set_visible_child_name(
+            "locked" if self.app.locked else "app" if self.app.config["setup"] else "setup")
+
+    def show_greeting(self):
+        name, hour = self.app.config["name"], datetime.now().hour
+        self.greeting.set_visible(bool(name))
+        self.hello.set_label("Good morning" if 5 <= hour < 12 else
+                             "Good afternoon" if 12 <= hour < 18 else "Good evening")
+        self.who.set_label(name)
 
     # Frame
 
     def _menu_button(self, **options):
         menu = Gio.Menu()
         menu.append("Refresh from phone", "app.sync")
+        menu.append("Connection", "app.connection")
         menu.append("Preferences", "app.preferences")
         end = Gio.Menu()
         end.append("Lock now", "app.lock")
@@ -147,6 +176,9 @@ class MainWindow(Adw.ApplicationWindow):
             row.name = page.get_name()
             row.count = Gtk.Label(css_classes=["count"], valign=Gtk.Align.CENTER, visible=False)
             line.append(row.count)
+            row.waiting = Adw.Spinner(visible=False, valign=Gtk.Align.CENTER, width_request=16,
+                                      height_request=16)
+            line.append(row.waiting)
             self.side.append(row)
             self.side_rows[row.name] = row
         self.side.connect("row-selected", lambda _l, row: row and
@@ -161,21 +193,32 @@ class MainWindow(Adw.ApplicationWindow):
         for key in ("calls", "notifications"):
             line = Gtk.Box(spacing=8)
             dot = Gtk.Box(css_classes=["dot"], valign=Gtk.Align.CENTER)
-            label = Gtk.Label(xalign=0, ellipsize=3, css_classes=["caption"])
+            label = Gtk.Label(xalign=0, ellipsize=3, hexpand=True, css_classes=["caption"])
             line.append(dot)
             line.append(label)
             lines.append(line)
             self.phone_states[key] = (dot, label)
-        card = Gtk.Box(spacing=12, css_classes=["phone-card"])
+        card = Gtk.Box(spacing=12)
         card.append(Gtk.Image(icon_name="phone-symbolic", pixel_size=24,
                               valign=Gtk.Align.START, margin_top=2))
         card.append(lines)
 
-        view = Adw.ToolbarView(content=self.side)
+        self.hello = Gtk.Label(xalign=0, css_classes=["caption", "dim-label"])
+        self.who = Gtk.Label(xalign=0, ellipsize=3, css_classes=["who"])
+        self.greeting = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["greeting"])
+        self.greeting.append(self.hello)
+        self.greeting.append(self.who)
+        self.show_greeting()
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.greeting)
+        content.append(self.side)
+        view = Adw.ToolbarView(content=content)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="PhoneDesk"))
         header.pack_end(self._menu_button(primary=True))
         view.add_top_bar(header)
-        view.add_bottom_bar(card)
+        view.add_bottom_bar(Gtk.Button(
+            child=card, action_name="app.connection", tooltip_text="Connection details",
+            css_classes=["flat", "phone-card"]))
         return view
 
     def _content(self):
@@ -196,6 +239,7 @@ class MainWindow(Adw.ApplicationWindow):
         name = self.stack.get_visible_child_name()
         self.page_title.set_title(self.stack.get_page(self.stack.get_visible_child()).get_title())
         self.side.select_row(self.side_rows[name])
+        self._calls_opened()
         if not self.side.get_focus_child():  # arrow keys are moving through the sidebar
             self._focus_page()
 
@@ -208,16 +252,29 @@ class MainWindow(Adw.ApplicationWindow):
         GLib.idle_add(focus)  # after the clicked row or tab has taken the focus
 
     def set_locked(self, locked):
+        """The lock hides everything, and unlocking brings it back as it was."""
         if locked:
+            self.focus_before, self.new_message = self.get_focus(), None
             for dialog in list(self.get_dialogs()):
+                if isinstance(dialog, NewMessageDialog):
+                    self.new_message = dialog.query.get_text()
                 dialog.force_close()
-            self.entry.set_text("")
-            self.query.set_text("")
-            self.pages.set_visible_child_name("locked")
+            self.show_home()
             self.lock_page.reset()
         else:
-            self.pages.set_visible_child_name("app")
+            self.show_home()
             self._page_changed()
+            GLib.idle_add(self._resume)
+
+    def _resume(self):
+        focus, self.focus_before = self.focus_before, None
+        text, self.new_message = self.new_message, None
+        if not self.app.locked:
+            if focus and focus.get_mapped():
+                focus.grab_focus()
+            if text is not None and self.messages.get_mapped():
+                self.messages.write_new(text)
+        return GLib.SOURCE_REMOVE
 
     # Lists
 
@@ -226,14 +283,33 @@ class MainWindow(Adw.ApplicationWindow):
             lambda item: item.missed or self.filter.get_active_name() != "missed")
         self.filter = Adw.ToggleGroup(css_classes=["round"], halign=Gtk.Align.CENTER,
                                       margin_top=6, margin_bottom=6)
-        for name, label in (("all", "All"), ("missed", "Missed")):
+        for name, label in (("all", "All"), ("missed", "Missed"), ("recorded", "Recorded")):
             self.filter.add(Adw.Toggle(name=name, label=label))
         self.filter.set_active_name("all")
-        self.filter.connect("notify::active-name", lambda *_: self.only_missed.changed(
-            Gtk.FilterChange.DIFFERENT))
-        self.recents, page = self._list_page(
-            self.filter, self.only_missed, "document-open-recent-symbolic", "No calls to show",
+        self.recents, calls = self._list_page(
+            None, self.only_missed, "call-start-symbolic", "No calls to show",
             "Your phone's calls appear here when it is connected")
+        self.recordings = RecordingsPage(self.app)
+        views = Gtk.Stack(vexpand=True)
+        views.add_named(calls, "calls")
+        views.add_named(self.recordings, "recorded")
+
+        def chosen(*_):
+            recorded = self.filter.get_active_name() == "recorded"
+            views.set_visible_child_name("recorded" if recorded else "calls")
+            if not recorded:
+                self.only_missed.changed(Gtk.FilterChange.DIFFERENT)
+        self.filter.connect("notify::active-name", chosen)
+        dial = Gtk.Button(valign=Gtk.Align.CENTER, margin_start=10,
+                          css_classes=["suggested-action", "to-keypad"],
+                          tooltip_text="Call a number with the keypad",
+                          child=Adw.ButtonContent(icon_name="input-dialpad-symbolic",
+                                                  label="Dial"))
+        dial.connect("clicked", lambda *_: self.stack.set_visible_child_name("keypad"))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.append(Adw.Clamp(maximum_size=760, child=Gtk.CenterBox(
+            center_widget=self.filter, end_widget=dial, margin_start=14, margin_end=14)))
+        page.append(views)
         return page
 
     def _contacts_page(self):
@@ -264,6 +340,7 @@ class MainWindow(Adw.ApplicationWindow):
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._row_setup)
         factory.connect("bind", self._row_bind)
+        factory.connect("unbind", self._row_unbind)
         headers = Gtk.SignalListItemFactory()
         headers.connect("setup", lambda _f, h: h.set_child(Gtk.Label(xalign=0)))
         headers.connect("bind", lambda _f, h: h.get_child().set_label(h.get_item().section[1]))
@@ -273,8 +350,17 @@ class MainWindow(Adw.ApplicationWindow):
         scroller = Gtk.ScrolledWindow(child=Adw.ClampScrollable(child=rows, maximum_size=760),
                                       hscrollbar_policy=Gtk.PolicyType.NEVER)
         pages.add_named(scroller, "list")
-        pages.add_named(Adw.StatusPage(icon_name=icon, title=empty_title,
+        connect = Gtk.Button(label="Connect phone", halign=Gtk.Align.CENTER,
+                             css_classes=["pill", "suggested-action"])
+        connect.connect("clicked", lambda *_: self.app.connect_phone_dialog())
+        pages.add_named(Adw.StatusPage(icon_name=icon, title=empty_title, child=connect,
                                        description=empty_text, css_classes=["compact"]), "empty")
+        busy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
+                       valign=Gtk.Align.CENTER)
+        busy.append(Radar())
+        doing = Gtk.Label(css_classes=["title-2"])
+        busy.append(doing)
+        pages.add_named(busy, "busy")
 
         def show_top(_rows, _clock, frames=[]):
             # New rows make the list settle on the first one, just below its heading.
@@ -287,12 +373,23 @@ class MainWindow(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
 
         def update(*_):
-            pages.set_visible_child_name("list" if model.get_n_items() else "empty")
+            app = self.app
+            doing.set_label(f"Connecting to {app.connecting}…" if app.connecting
+                            else "Loading from your phone…")
+            connect.set_visible(not app.phones.paired and not app.telephony.gateways)
+            pages.set_visible_child_name(
+                "list" if model.get_n_items() else "busy" if not store.get_n_items() and (
+                    app.connecting or app.syncing) else "empty")
+        self.app.connect("state-changed", update)
+
+        def changed(*_):
+            update()
             rows.add_tick_callback(show_top)
-        model.connect("items-changed", update)
-        update()
+        model.connect("items-changed", changed)
+        changed()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.append(top)
+        if top:
+            box.append(top)
         box.append(pages)
         return store, box
 
@@ -312,8 +409,10 @@ class MainWindow(Adw.ApplicationWindow):
         row.trailing = Gtk.Label(css_classes=["caption", "dim-label", "numeric"])
         row.call = Gtk.Button(icon_name="call-start-symbolic", valign=Gtk.Align.CENTER,
                               css_classes=["flat", "circular", "row-call"])
-        row.call.connect("clicked", lambda button: self._call_clicked(button, cell.get_item()))
-        for child in (row.avatar, text, row.trailing, row.call):
+        row.call.connect("clicked", lambda button: self.call_person(button, cell.get_item()))
+        row.star = Gtk.Button(valign=Gtk.Align.CENTER, css_classes=["flat", "circular", "star"])
+        row.star.connect("clicked", lambda *_: self._toggle_favorite(cell.get_item()))
+        for child in (row.avatar, text, row.trailing, row.star, row.call):
             row.append(child)
         cell.set_child(row)
         cell.set_activatable(False)
@@ -331,8 +430,87 @@ class MainWindow(Adw.ApplicationWindow):
         row.trailing.set_label(item.trailing)
         row.call.set_tooltip_text(f"Call {item.name}")
         row.call.set_sensitive(bool(item.numbers))
+        # Contacts have no time on the right; calls have no star.
+        row.star.set_visible(not item.icon)
 
-    def _call_clicked(self, button, item):
+        def show_star(*_):
+            on = item.favorite
+            row.star.set_icon_name("starred-symbolic" if on else "non-starred-symbolic")
+            row.star.set_css_classes(["flat", "circular", "star", *(["on"] if on else [])])
+            row.star.set_tooltip_text(
+                "Remove from favorites" if on else "Add to favorites")
+        row.watch = item, item.connect("notify::favorite", show_star)
+        show_star()
+
+    def _row_unbind(self, _factory, cell):
+        item, handler = cell.get_child().watch
+        item.disconnect(handler)
+
+    def _toggle_favorite(self, item):
+        self.app.set_favorite([n for n, _k in item.numbers], not item.favorite)
+
+    # Favorites
+
+    def _favorites_page(self):
+        self.cards = Gtk.FlowBox(
+            homogeneous=True, min_children_per_line=2, max_children_per_line=4, row_spacing=12,
+            column_spacing=12, selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START,
+            margin_top=12, margin_bottom=14, margin_start=18, margin_end=18)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.cards)
+        content.append(Gtk.Label(
+            label="Favorites you add or remove here stay on this computer. "
+            "Your phone's own favorites don't change.", wrap=True,
+            justify=Gtk.Justification.CENTER, margin_start=18, margin_end=18, margin_bottom=18,
+            css_classes=["caption", "dim-label"]))
+        choose = Gtk.Button(label="Choose from contacts", halign=Gtk.Align.CENTER,
+                            css_classes=["pill", "suggested-action"])
+        choose.connect("clicked", lambda *_: self.stack.set_visible_child_name("contacts"))
+        self.favorites = Gtk.Stack()
+        self.favorites.add_named(Gtk.ScrolledWindow(
+            child=Adw.Clamp(child=content, maximum_size=820),
+            hscrollbar_policy=Gtk.PolicyType.NEVER), "list")
+        self.favorites.add_named(Adw.StatusPage(
+            icon_name="starred-symbolic", title="No favorites yet", child=choose,
+            description="Contacts you star here or on your phone appear on this page. "
+            "Stars you add here are not added on the phone.",
+            css_classes=["compact"]), "empty")
+        self.favorites.set_visible_child_name("empty")
+        return self.favorites
+
+    def _card(self, item):
+        face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        face.append(Adw.Avatar(size=72, text=item.name, show_initials=True, margin_bottom=8))
+        face.append(Gtk.Label(label=item.name, ellipsize=3, max_width_chars=14,
+                              css_classes=["heading"]))
+        face.append(Gtk.Label(label=item.subtitle, ellipsize=3, max_width_chars=16,
+                              css_classes=["caption", "dim-label"]))
+        call = Gtk.Button(child=face, tooltip_text=f"Call {item.name}",
+                          css_classes=["card", "person"])
+        call.connect("clicked", lambda b: self.call_person(b, item))
+        star = Gtk.Button(icon_name="starred-symbolic", halign=Gtk.Align.END,
+                          valign=Gtk.Align.START, margin_top=6, margin_end=6,
+                          tooltip_text="Remove from favorites",
+                          css_classes=["flat", "circular", "star", "on"])
+        star.connect("clicked", lambda *_: self._toggle_favorite(item))
+        card = Gtk.Overlay(child=call)
+        card.add_overlay(star)
+        return Gtk.FlowBoxChild(child=card, focusable=False)
+
+    def show_favorites(self):
+        self.cards.remove_all()
+        found = False
+        for item in self.contacts:
+            on = self.app.is_favorite([n for n, _k in item.numbers])
+            if on != item.favorite:
+                item.favorite = on
+            if on:
+                found = True
+                self.cards.append(self._card(item))
+        self.favorites.set_visible_child_name("list" if found else "empty")
+        self.home.update()
+
+    def call_person(self, button, item):
         if len(item.numbers) == 1:
             return self.app.dial(item.numbers[0][0])
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -380,7 +558,16 @@ class MainWindow(Adw.ApplicationWindow):
             suggestion.set_sensitive(bool(self.suggested))
             suggestion.set_opacity(1 if self.suggested else 0)
 
+        def typed(_controller, value, _code, state):
+            if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+                self.app.key_pressed(chr(Gdk.keyval_to_unicode(value)))
+            return False
+        typing = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        typing.connect("key-pressed", typed)
+        self.entry.add_controller(typing)
+
         def press(key):
+            self.app.key_pressed(key)
             at = self.entry.get_position()
             self.entry.insert_text(key, at)
             self.entry.set_position(at + 1)
@@ -405,12 +592,46 @@ class MainWindow(Adw.ApplicationWindow):
 
     # What the app shows here
 
-    def show_badge(self):
-        count = len(self.notifications.rows)
-        self.notifications_tab.set_badge_number(count)
-        label = self.side_rows["notifications"].count
-        label.set_label(str(count))
+    def _show_count(self, name, count):
+        self.stack.get_page(self.stack.get_child_by_name(name)).set_badge_number(count)
+        label = self.side_rows[name].count
+        label.set_label(str(count) if count < 100 else "99+")
         label.set_visible(count > 0)
+        self._show_waiting()
+
+    def _show_waiting(self, *_):
+        """A loader where a count is still to come from the phone."""
+        for name, what in (("recents", "calls"), ("messages", "messages")):
+            row, text = self.side_rows[name], self.app.waiting_for(what)
+            row.waiting.set_visible(bool(text) and not row.count.get_visible())
+            row.set_tooltip_text(text or None)
+
+    def show_message_count(self, count):
+        self._show_count("messages", count)
+        self.home.update()
+
+    def show_badge(self):
+        self._show_count("notifications", len(self.notifications.rows))
+        self.home.update()
+
+    def _calls_shown(self):
+        return (self.stack.get_visible_child_name() == "recents" and self.is_active()
+                and self.split.get_mapped())
+
+    def _calls_opened(self):
+        """Not for a call missed while they are open: nobody may be at the computer."""
+        if self._calls_shown():
+            self.app.clear_missed()
+        self.show_missed()
+
+    def show_missed(self):
+        """Counts who called in vain since the calls were last looked at."""
+        history, config = self.app.book.history, self.app.config
+        newest = max((h.when for h in history), default="")
+        if self._calls_shown() and newest > config["calls-seen"]:
+            self.app.set_option("calls-seen", newest)
+        self._show_count("recents", sum(h.when > config["calls-seen"] for h, _n in
+                         calls_to_return(history, config["returned"], datetime.now())))
 
     def show_number(self, number):
         self.stack.set_visible_child_name("keypad")
@@ -420,6 +641,9 @@ class MainWindow(Adw.ApplicationWindow):
     def show_book(self, book):
         self.contacts.splice(0, self.contacts.get_n_items(), contact_items(book))
         self.recents.splice(0, self.recents.get_n_items(), call_items(book))
+        self.messages.update()  # it shows the contacts' names
+        self.show_missed()
+        self.show_favorites()
 
     def show_status(self, text, button=""):
         self.banner.set_title(text)
