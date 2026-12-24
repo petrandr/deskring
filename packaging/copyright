@@ -1,4 +1,17 @@
-Deskring
-https://github.com/petrandr/deskring
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Deskring
+Source: https://github.com/petrandr/deskring
 
-Copyright 2026 Petros Andreou. All rights reserved.
+Files: *
+Copyright: 2026 Petros Andreou
+License: GPL-3
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License, version 3, as published by the
+ Free Software Foundation.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ .
+ On Ubuntu and Debian, the full text of the license is in
+ /usr/share/common-licenses/GPL-3.

@@ -165,3 +165,10 @@ publishes it as a release:
 
 `packaging/build-deb.sh 1.0.1` builds the same package here, in dist/, and
 `packaging/build-deb.sh 1.0.1 24.04` the one for Ubuntu 24.04.
+
+## License
+
+Copyright 2026 Petros Andreou. Deskring is free software under the
+[GNU General Public License, version 3](LICENSE): you may use, change and share it, and
+versions you distribute must stay under the same license, with their source code. It comes
+without any warranty.
