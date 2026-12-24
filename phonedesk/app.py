@@ -14,6 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .bluetooth import Bluetooth  # noqa: E402
 from .callwindow import CallWindow  # noqa: E402
+from .compat import load_style  # noqa: E402
 from .connect import ConnectPanel, PanelDialog  # noqa: E402
 from .connection import ConnectionDialog  # noqa: E402
 from .contacts import ContactBook, HistoryEntry, clean_number, number_key, sync  # noqa: E402
@@ -110,15 +111,9 @@ class App(Adw.Application):
         Adw.Application.do_startup(self)
         self.hold()  # stay alive to announce calls with every window closed
         css = Gtk.CssProvider()
-        style = Adw.StyleManager.get_default()
         self._apply_appearance()
-
-        def follow_style(*_):
-            css.set_property("prefers-color-scheme", Gtk.InterfaceColorScheme.DARK
-                             if style.get_dark() else Gtk.InterfaceColorScheme.LIGHT)
-        style.connect("notify::dark", follow_style)
-        follow_style()
-        css.load_from_path(os.path.join(HERE, "data", "style.css"))
+        load_style(css, os.path.join(HERE, "data", "style.css"),
+                   Adw.StyleManager.get_default())
         # A field that gets the focus back must not select a half-written message.
         Gtk.Settings.get_default().set_property("gtk-entry-select-on-focus", False)
         Gtk.StyleContext.add_provider_for_display(

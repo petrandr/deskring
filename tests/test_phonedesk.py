@@ -134,7 +134,8 @@ class MicrophoneRuleTest(unittest.TestCase):
             return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
                 "node.name": name, "media.class": "Audio/Source"}}}
         with tempfile.TemporaryDirectory() as folder, mock.patch(
-                "phonedesk.pipewire.dump", return_value=[]) as dump:
+                "phonedesk.pipewire.dump", return_value=[]) as dump, mock.patch(
+                "phonedesk.pipewire.version", return_value=(1, 6)):
             self.assertEqual(pipewire.set_up_microphone(folder), "")
             self.assertEqual(os.listdir(folder), [])  # try again next time
             dump.return_value = [node(1, "bluez_input.x"), node(2, "alsa_input.pci")]

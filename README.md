@@ -6,9 +6,15 @@ Bluetooth hands-free, as a car kit does.
 
 ## Install
 
-Download the .deb from the repository's Releases page, then:
+Download the .deb from the repository's Releases page, the one with `ubuntu24.04` in its name
+for that version, then:
 
     sudo apt install ./phonedesk_VERSION_all.deb
+
+On Ubuntu 24.04, restart the computer once after installing. Its PipeWire cannot dial or
+answer yet, so the package brings oFono for that and has Bluetooth calls go through it, for
+the whole computer: microphones of Bluetooth headsets may not work meanwhile. Removing the
+package and restarting undoes it.
 
 Install a newer .deb the same way to update; `sudo apt remove phonedesk` removes it.
 Log out and back in once after the first start, so calls use the built-in microphone.
@@ -29,9 +35,9 @@ to the app grid. It takes precedence over the package: `./install.sh --remove` u
 4. If the computer is removed from the phone's Bluetooth list, PhoneDesk says that the
    phone has to be paired again and does it from there. No reset is needed.
 
-Needs Ubuntu 26.04's PipeWire (its org.pipewire.Telephony service), BlueZ and
-GTK 4 with libadwaita. The panel icon needs
-Ubuntu's AppIndicators extension, which is on by default.
+Needs Ubuntu 26.04, for PipeWire's org.pipewire.Telephony service, or 24.04 with oFono
+(`phonedesk/ofono.py`; `phonedesk/compat.py` fills in for its older GTK and libadwaita). The
+panel icon needs Ubuntu's AppIndicators extension, which is on by default.
 
 PhoneDesk opens on Home: your favorites, missed calls of the last week that nobody has
 returned yet, and the newest messages and notifications. The check mark takes a missed call
@@ -147,4 +153,5 @@ publishes it as a release:
 
     git tag v1.0.1 && git push origin v1.0.1
 
-`packaging/build-deb.sh 1.0.1` builds the same package here, in dist/.
+`packaging/build-deb.sh 1.0.1` builds the same package here, in dist/, and
+`packaging/build-deb.sh 1.0.1 24.04` the one for Ubuntu 24.04.

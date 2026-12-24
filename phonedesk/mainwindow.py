@@ -4,6 +4,7 @@ from datetime import date, datetime
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 from .callwindow import keypad
+from .compat import choice, spinner
 from .contacts import clean_number, digits, number_key
 from .homepage import HomePage, calls_to_return
 from .lockpage import LockPage
@@ -212,8 +213,8 @@ class MainWindow(Adw.ApplicationWindow):
             row.name = page.get_name()
             row.count = Gtk.Label(css_classes=["count"], valign=Gtk.Align.CENTER, visible=False)
             line.append(row.count)
-            row.waiting = Adw.Spinner(visible=False, valign=Gtk.Align.CENTER, width_request=16,
-                                      height_request=16)
+            row.waiting = spinner(visible=False, valign=Gtk.Align.CENTER, width_request=16,
+                                  height_request=16)
             line.append(row.waiting)
             self.side.append(row)
             self.side_rows[row.name] = row
@@ -325,11 +326,9 @@ class MainWindow(Adw.ApplicationWindow):
     def _recents_page(self):
         self.only_missed = Gtk.CustomFilter.new(
             lambda item: item.missed or self.filter.get_active_name() != "missed")
-        self.filter = Adw.ToggleGroup(css_classes=["round"], halign=Gtk.Align.CENTER,
-                                      margin_top=6, margin_bottom=6)
-        for name, label in (("all", "All"), ("missed", "Missed"), ("recorded", "Recorded")):
-            self.filter.add(Adw.Toggle(name=name, label=label))
-        self.filter.set_active_name("all")
+        self.filter = choice(
+            (("all", "All"), ("missed", "Missed"), ("recorded", "Recorded")), "all",
+            halign=Gtk.Align.CENTER, margin_top=6, margin_bottom=6)
         self.recents, calls = self._list_page(
             None, self.only_missed, "call-start-symbolic", "No calls to show",
             "Your phone's calls appear here when it is connected")

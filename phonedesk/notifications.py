@@ -3,6 +3,7 @@ from datetime import datetime
 
 from gi.repository import Adw, Gtk
 
+from .compat import wrap_box
 from .connect import Panel
 from .link import available
 from .radar import Radar
@@ -43,7 +44,7 @@ class NotificationRow(Gtk.ListBoxRow):
             box.append(Gtk.Label(label=n.text, xalign=0, wrap=True, wrap_mode=2, lines=12,
                                  ellipsize=3, selectable=True, can_focus=False))
         if n.reply_id or n.actions:
-            buttons = Adw.WrapBox(child_spacing=6, line_spacing=6, margin_top=6)
+            buttons = wrap_box(child_spacing=6, line_spacing=6, margin_top=6)
             if n.reply_id:
                 reply = Gtk.ToggleButton(label="Reply", active=self.replying)
                 buttons.append(reply)

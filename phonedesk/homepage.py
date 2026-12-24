@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 
 from gi.repository import Adw, Gtk
 
+from .compat import wrap_box
 from .contacts import number_key
 from .messages import can_reply, conversation_key
 from .messagespage import ConversationRow, time_text
@@ -110,7 +111,7 @@ class HomePage(Adw.Bin):
         while child := self.sections.get_first_child():
             self.sections.remove(child)
         if favorites:
-            strip = Adw.WrapBox(child_spacing=4, line_spacing=4)
+            strip = wrap_box(child_spacing=4, line_spacing=4)
             for item in favorites:
                 strip.append(self._person(item))
             self._section("Favorites", "favorites", strip)

@@ -1,6 +1,7 @@
 """The guided setup shown until PhoneDesk has been set up once."""
 from gi.repository import Adw, GLib, Gtk
 
+from .compat import wrap_box
 from .connect import ConnectPanel
 from .notifications import PairPanel
 from .passcode import MIN_LENGTH
@@ -116,7 +117,7 @@ class SetupPage(Adw.Bin):
     # Steps
 
     def _look(self):
-        row = Adw.WrapBox(child_spacing=18, line_spacing=12, align=0.5)
+        row = wrap_box(child_spacing=18, line_spacing=12, align=0.5)
         self.looks, first = {}, None
         for key, label in APPEARANCES:
             screen = Gtk.Box(css_classes=["preview", key], overflow=Gtk.Overflow.HIDDEN)
