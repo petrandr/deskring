@@ -73,6 +73,16 @@ SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_D
 CALL_APPS = ("com.android.incallui", "com.android.server.telecom", "com.google.android.dialer")
 
 
+def _no_text_cursor(widget):
+    """Text that can be selected shows a text cursor when clicked, as if one could type there."""
+    if isinstance(widget, Gtk.Label):
+        widget.set_selectable(False)
+    child = widget.get_first_child()
+    while child:
+        _no_text_cursor(child)
+        child = child.get_next_sibling()
+
+
 class App(Adw.Application):
     # The phone connected, disconnected or shared something, or an attempt began or ended.
     __gsignals__ = {"state-changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
@@ -302,11 +312,13 @@ class App(Adw.Application):
 
     def _about(self):
         self.window_present()
-        Adw.AboutDialog(
+        dialog = Adw.AboutDialog(
             application_name=NAME, application_icon=os.path.basename(ICON).removesuffix(".svg"),
             version=app_version(HERE), developer_name="Petros Andreou",
             copyright="© 2026 Petros Andreou", license_type=Gtk.License.GPL_3_0_ONLY,
-            website=SOURCE, issue_url=SOURCE + "/issues").present(self.window)
+            website=SOURCE, issue_url=SOURCE + "/issues")
+        dialog.present(self.window)
+        _no_text_cursor(dialog)  # only now is its text in place
 
     def _report(self):
         self.window_present()
