@@ -6,6 +6,11 @@ on:
     workflows: [Build and release]
     types: [completed]
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/source.yml
+      - packaging/build-source.sh
 permissions:
   contents: read
 concurrency: pages
@@ -15,6 +20,7 @@ jobs:
     # The branch of a tag's run is the tag. Not for pull requests, whatever their branch is called.
     if: >
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       startsWith(github.event.workflow_run.head_branch, 'v')
@@ -52,6 +58,33 @@ jobs:
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
           rm -rf "${GNUPGHOME:?}"
           echo "ready=yes" >> "$GITHUB_OUTPUT"
+      # Project Pages owns /deskring/, including both the website and package feeds.
+      - name: Fetch the public website
+        if: steps.build.outputs.ready
+        uses: actions/checkout@v7
+        with:
+          repository: petrandr/petrandr.github.io
+          ref: main
+          sparse-checkout: deskring
+          path: landing
+          persist-credentials: false
+      - name: Add the website and check the combined Pages directory
+        if: steps.build.outputs.ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never overlay apt/, rpm/ or the signing key with website files.
+          cd landing/deskring
+          for file in index.html site.css site.js icon.svg alpine.webp *.png *.woff OFL.txt; do
+            test -f "$file" && test ! -L "$file" || exit 1
+            install -m 0644 -- "$file" "../../site/$file"
+          done
+          cd ../../site
+          for file in index.html home-light.png incoming.png deskring.asc \
+              apt/deskring{,-ubuntu24.04}.sources apt/dists/{stable,ubuntu24.04}/InRelease \
+              rpm/deskring.repo rpm/repodata/repomd.xml{,.asc}; do
+            test -s "$file"
+          done
       - uses: actions/upload-pages-artifact@v5
         if: steps.build.outputs.ready
         with:
