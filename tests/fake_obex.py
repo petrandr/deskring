@@ -1,6 +1,7 @@
 """A stand-in for obexd with a phone's text messages, for a private bus."""
 from gi.repository import Gio, GLib
 
+from own_name import own_name
 from deskring.messages import OBEX, text_of
 
 SESSION = "/org/bluez/obex/client/session1"
@@ -36,7 +37,7 @@ class FakeObex:
         self._export("/org/bluez/obex", "Client1")
         self._export(SESSION, "MessageAccess1", "Properties")
         self._export(SESSION + "/transfer1", "Properties")
-        Gio.bus_own_name_on_connection(bus, OBEX, Gio.BusNameOwnerFlags.NONE, None, None)
+        own_name(bus, OBEX)
 
     def _export(self, path, *names):
         for name in names:

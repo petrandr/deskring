@@ -1,6 +1,7 @@
 """A stand-in for BlueZ with a phone and paired earbuds, for a private bus."""
 from gi.repository import Gio, GLib
 
+from own_name import own_name
 from deskring.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
                               MEDIA_PROFILE, TRANSPORT)
 
@@ -45,7 +46,7 @@ class FakeBluez:
                             (PHONE, ["Device1", "Properties"])):
             for name in names:
                 bus.register_object(path, interfaces[name], self._method, None, None)
-        Gio.bus_own_name_on_connection(bus, BLUEZ, Gio.BusNameOwnerFlags.NONE, None, None)
+        own_name(bus, BLUEZ)
 
     def appear(self):
         self.devices[self.visible[0]] = self.visible[1:]
