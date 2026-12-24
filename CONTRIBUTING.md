@@ -1,7 +1,7 @@
 # Developing Deskring
 
 Deskring is plain Python with GTK 4 and libadwaita. Nothing needs compiling, and everything it
-uses comes from Ubuntu's own packages. You need Ubuntu 26.04 or 24.04.
+uses comes from the distribution's own packages. The commands here are for Ubuntu 26.04 and 24.04.
 
 ## Set up
 
@@ -60,7 +60,9 @@ packaging/build-deb.sh 1.2.0
 packaging/build-deb.sh 1.2.0 24.04
 ```
 
-They end up in `dist/`. The second one is for Ubuntu 24.04.
+They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second for Ubuntu
+24.04. `packaging/build-rpm.sh 1.2.0` (Fedora, openSUSE) and `packaging/build-arch.sh 1.2.0`
+(Arch) work the same way, each on its own distribution or in a container of it.
 
 ## Where things are
 
@@ -77,7 +79,7 @@ They end up in `dist/`. The second one is for Ubuntu 24.04.
 | `deskring/pipewire.py`, `echo.py`, `recording.py`, `headphones.py` | Sound during calls |
 | `deskring/tray.py` | The panel icon |
 | `data/` | The icon, stylesheet and app grid entry |
-| `packaging/` | The .deb packages; `24.04/` has the oFono settings |
+| `packaging/` | The packages; `files.sh` is what they share, `24.04/` has the oFono settings |
 | `tests/` | Tests, and stand-ins for the phone (`fake_*.py`) |
 | `tools/demo.py` | The demo above. It also draws the README's screenshots |
 
@@ -91,7 +93,7 @@ Contributions are under the project's license, the [GPL, version 3](LICENSE).
 
 ## Release
 
-A version tag has GitHub build both packages, test them and publish the release:
+A version tag has GitHub build all packages, test them and publish the release:
 
 ```bash
 git tag v1.2.0 && git push origin v1.2.0

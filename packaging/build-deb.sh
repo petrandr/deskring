@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds dist/deskring_VERSION_all.deb:  packaging/build-deb.sh 1.0.0
+# Builds dist/deskring_VERSION_all.deb, for Ubuntu 26.04 and Debian 13:
+#     packaging/build-deb.sh 1.0.0
 # For Ubuntu 24.04, with oFono for the calls:  packaging/build-deb.sh 1.0.0 24.04
 set -eu
 cd "$(dirname "$(readlink -f "$0")")/.."
@@ -10,19 +11,11 @@ old=${2:-}
 [ -z "$old" ] || [ "$old" = 24.04 ] || { echo "No package for Ubuntu $old" >&2; exit 1; }
 # Lower than the same version for newer Ubuntu, which replaces it after an upgrade.
 [ -z "$old" ] || version=$version~ubuntu$old
-id=io.github.petrandr.Deskring
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 
-app=$root/usr/share/deskring
-install -Dm644 -t "$app/deskring" deskring/*.py
-install -Dm644 -t "$app/data" data/icon.svg data/style.css
-install -Dm755 -t "$app" deskring.sh
-install -dm755 "$root/usr/bin"
-ln -s ../share/deskring/deskring.sh "$root/usr/bin/deskring"
-install -Dm644 -t "$root/usr/share/applications" "data/$id.desktop"
-install -Dm644 data/icon.svg "$root/usr/share/icons/hicolor/scalable/apps/$id.svg"
+packaging/files.sh "$root"
 install -Dm644 -t "$root/usr/share/doc/deskring" README.md packaging/copyright
 
 mkdir "$root/DEBIAN"
@@ -35,7 +28,7 @@ if [ -n "$old" ]; then
         "$root/usr/share/wireplumber/bluetooth.lua.d/51-deskring-ofono.lua"
     install -m755 -t "$root/DEBIAN" "$from/postinst" "$from/postrm"
     # The versions of 24.04
-    depends='s/>= 4\.20/>= 4.14/; s/>= 1\.8/>= 1.5/; s/>= 1\.6/>= 1.0/g; s/wireplumber,/wireplumber (<< 0.5), ofono,/'
+    depends='s/>= 4\.18/>= 4.14/; s/>= 1\.7/>= 1.5/; s/>= 1\.4/>= 1.0/g; s/wireplumber,/wireplumber (<< 0.5), ofono,/'
 fi
 {
     sed "s/@VERSION@/$version/; /^Depends:/{$depends}" packaging/control

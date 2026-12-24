@@ -1,0 +1,21 @@
+# Maintainer: Petros Andreou <petrandr@users.noreply.github.com>
+pkgname=deskring
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Handle your Android phone's calls and notifications"
+arch=(any)
+url="https://github.com/petrandr/deskring"
+license=(GPL-3.0-only)
+depends=(python python-gobject gtk4 libadwaita glib-networking openssl bluez bluez-obex
+         'pipewire>=1.4' pipewire-audio 'wireplumber>=0.5' gstreamer gst-plugins-base
+         gst-plugins-good sound-theme-freedesktop util-linux hicolor-icon-theme
+         adwaita-icon-theme)
+optdepends=('gnome-shell-extension-appindicator: the panel icon on GNOME')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=(SKIP)  # updpkgsums fills it in for the AUR
+
+package() {
+    cd "$pkgname-$pkgver"
+    packaging/files.sh "$pkgdir"
+    install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md
+}

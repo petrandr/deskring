@@ -4,7 +4,7 @@ LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minute
               ("Only when closed or screen locks", 0))
 
 
-APPEARANCES = (("Same as Ubuntu", "system"), ("Light", "light"), ("Dark", "dark"))
+APPEARANCES = (("Same as system", "system"), ("Light", "light"), ("Dark", "dark"))
 
 
 class WarningDialog(Adw.AlertDialog):

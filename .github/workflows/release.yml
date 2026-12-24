@@ -11,12 +11,26 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        ubuntu: ["26.04", "24.04"]
+        include:
+          - {system: ubuntu-26.04, image: "ubuntu:26.04", keep: "*_all.deb"}
+          - {system: ubuntu-24.04, image: "ubuntu:24.04", keep: "*_all.deb"}
+          - {system: debian-13, image: "debian:13"}  # the same package as for Ubuntu 26.04
+          - {system: fedora, image: "fedora:latest", keep: "*.rpm"}
+          - {system: opensuse, image: "opensuse/tumbleweed:latest"}  # the same as for Fedora
+          - {system: arch, image: "archlinux:latest", keep: "*.pkg.tar.zst"}
     runs-on: ubuntu-latest
-    container: ubuntu:${{ matrix.ubuntu }}
+    container: ${{ matrix.image }}
     timeout-minutes: 20
     steps:
+      - name: Install what the build needs
+        run: |
+          case ${{ matrix.system }} in
+            fedora) dnf -y install rpm-build dbus-daemon ;;
+            opensuse) zypper -n install tar gzip rpm-build dbus-1-daemon ;;
+            arch) pacman -Syu --noconfirm fakeroot binutils debugedit ;;
+          esac
       - uses: actions/checkout@v7
       - name: Build the package
         run: |
@@ -24,17 +38,29 @@ jobs:
             refs/tags/v*) version=${GITHUB_REF#refs/tags/v} ;;
             *) version=0.0.$GITHUB_RUN_NUMBER+dev ;;
           esac
-          if [ "${{ matrix.ubuntu }}" = 24.04 ]; then packaging/build-deb.sh "$version" 24.04
-          else packaging/build-deb.sh "$version"; fi
+          case ${{ matrix.system }} in
+            ubuntu-24.04) packaging/build-deb.sh "$version" 24.04 ;;
+            ubuntu-*|debian-*) packaging/build-deb.sh "$version" ;;
+            fedora|opensuse) packaging/build-rpm.sh "$version" ;;
+            arch) useradd -m builder
+                  chown -R builder .
+                  su builder -c "packaging/build-arch.sh '$version'" ;;
+          esac
       - name: Install it and run the tests
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ./dist/*.deb dbus dbus-daemon
+          case ${{ matrix.system }} in
+            fedora) dnf -y install --setopt=install_weak_deps=False ./dist/*.rpm ;;
+            opensuse) zypper -n install --no-recommends --allow-unsigned-rpm ./dist/*.rpm ;;
+            arch) pacman -U --noconfirm dist/*.pkg.tar.zst ;;
+            *) apt-get update
+               apt-get install -y --no-install-recommends ./dist/*.deb dbus dbus-daemon ;;
+          esac
           tests/run.sh
       - uses: actions/upload-artifact@v7
+        if: matrix.keep
         with:
-          name: deskring-deb-${{ matrix.ubuntu }}
-          path: dist/*.deb
+          name: deskring-package-${{ matrix.system }}
+          path: dist/${{ matrix.keep }}
 
   release:
     needs: build
@@ -45,11 +71,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: deskring-deb-*
+          pattern: deskring-package-*
           merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" ./*.deb --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY"
           --verify-tag --title "Deskring ${GITHUB_REF_NAME#v}" --generate-notes

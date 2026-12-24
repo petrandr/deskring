@@ -7,7 +7,7 @@ from .notifications import PairPanel
 from .passcode import MIN_LENGTH
 from .radar import Radar
 
-APPEARANCES = (("light", "Light"), ("dark", "Dark"), ("system", "Same as Ubuntu"))
+APPEARANCES = (("light", "Light"), ("dark", "Dark"), ("system", "Same as system"))
 
 
 def first_name():

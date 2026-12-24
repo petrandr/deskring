@@ -192,7 +192,7 @@ class Recorder(GObject.Object):
         if not alive:
             self._timer = 0
             self.stop()
-            self.emit("failed", "Ubuntu's sound service stopped it")
+            self.emit("failed", "The computer's sound service stopped it")
             return GLib.SOURCE_REMOVE
         now = self._clock()
         for side, heard in self._last_heard.items():

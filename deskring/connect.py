@@ -146,7 +146,7 @@ class ConnectPanel(Panel):
             self._target = None
             GLib.idle_add(lambda: self._show() and False)
         elif not self.app.telephony.available:
-            self._give_up("Ubuntu's Bluetooth calling service is not running")
+            self._give_up("The computer's Bluetooth calling service is not running")
         elif time.monotonic() > self._deadline:
             self._give_up(f"{self._target[1]} is paired, but its calls did not connect. In the "
                           "phone's Bluetooth settings, allow phone calls for this computer")
@@ -194,7 +194,7 @@ class ConnectPanel(Panel):
             self.draw("starting", Radar, text("Starting Bluetooth…", "title-2"))
         elif not bluetooth.adapter:
             self.draw("none", text("No Bluetooth found", "title-2"),
-                      text("This computer has no Bluetooth adapter that Ubuntu can use",
+                      text("This computer has no Bluetooth adapter that works",
                            "dim-label"))
         elif not bluetooth.powered:
             self.draw(("off", self.error), lambda: Radar("bluetooth-symbolic", 170),

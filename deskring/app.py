@@ -44,6 +44,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.path.join(HERE, "deskring.sh")
 ICON = os.path.join(HERE, "data", "icon.svg")
 DONATIONS = "https://ko-fi.com/petrosandreou"
+# Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
+SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
 DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": True,
@@ -172,10 +174,11 @@ class App(Adw.Application):
         self.link.connect("notification", self._notified)
         self.link.connect("removed", lambda _l, key: self._remove_notification(key))
         GLib.timeout_add_seconds(RECONNECT_SECONDS, self._reconnect)
-        session.signal_subscribe(
-            None, "org.gnome.ScreenSaver", "ActiveChanged", None, None,
-            Gio.DBusSignalFlags.NONE,
-            lambda *args: self.lock() if args[5].unpack()[0] else None)
+        for desktop in SCREEN_LOCKS:
+            session.signal_subscribe(
+                None, desktop + ".ScreenSaver", "ActiveChanged", None, None,
+                Gio.DBusSignalFlags.NONE,
+                lambda *args: self.lock() if args[5].unpack()[0] else None)
         GLib.timeout_add_seconds(5, self._lock_if_unused)
         GLib.timeout_add_seconds(10, self._check_reminders)
         GLib.timeout_add_seconds(5, self._follow_quiet)
@@ -1087,7 +1090,7 @@ class App(Adw.Application):
                                     "Recording paused" if self.recorder.paused
                                     else "Recording this call", "Show")
         elif not self.telephony.available:
-            self.window.show_status("Ubuntu's Bluetooth calling service is not running")
+            self.window.show_status("The computer's Bluetooth calling service is not running")
         elif self.telephony.gateways:
             self.phones.forgotten -= set(self.telephony.gateways.values())
             self.withdraw_notification("pair-again")
@@ -1161,7 +1164,7 @@ class App(Adw.Application):
 
     def _call_lines(self, person, connected):
         """For the panel menu: the name, or a line for each of several numbers. Not a further
-        menu: Ubuntu's panel is not made for menus that deep."""
+        menu: GNOME's panel is not made for menus that deep."""
         several = len(person.numbers) > 1
         return [(" · ".join(filter(None, (person.name, kind, number))) if several
                  else person.name, (lambda n=number: self.dial(n)) if connected else None)
