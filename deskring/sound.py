@@ -9,8 +9,6 @@ from gi.repository import Gio, GLib
 
 from .pipewire import dump, read
 
-RINGTONE = "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga"
-
 RATE, TONE_SECONDS, FADE_SECONDS, LOUDNESS = 48000, 0.13, 0.008, 0.11
 # Every key of a phone is two notes: one for its row and one for its column.
 TONES = {key: (row, column) for row, keys in ((697, "123"), (770, "456"), (852, "789"),
@@ -42,6 +40,7 @@ class Sound:
         self._muted_mics = []
         self._ringing = False
         self._player = None
+        self._once = None  # plays a sound that is not repeated
 
     def _run(self, *argv):
         return Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE
@@ -65,17 +64,42 @@ class Sound:
         except (OSError, GLib.Error):
             pass  # typing works without it
 
-    def ring(self):
+    def play(self, path, on_end=lambda: None):
+        """Plays a file once, instead of one that still plays. Returns whether it began."""
+        self.stop_playing()
+        if not self.enabled or not path or self._ringing:
+            return False
+        try:
+            player = self._once = self._run("pw-play", path)
+        except GLib.Error:
+            return False
+
+        def finished(player, result):
+            player.wait_finish(result)
+            if self._once is player:
+                self._once = None
+            on_end()
+        player.wait_async(None, finished)
+        return True
+
+    def stop_playing(self):
+        if self._once:
+            self._once.force_exit()
+            self._once = None
+
+    def ring(self, path):
         if self._ringing or not self.enabled:
             return
+        self.stop_playing()
         self._ringing = True
+        self._ringtone = path
         self._play()
 
     def _play(self):
         if not self._ringing or self._player:
             return GLib.SOURCE_REMOVE
         try:
-            self._player = self._run("pw-play", RINGTONE)
+            self._player = self._run("pw-play", self._ringtone)
         except GLib.Error:
             return GLib.SOURCE_REMOVE
 

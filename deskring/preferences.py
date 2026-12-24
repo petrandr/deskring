@@ -1,5 +1,6 @@
-from gi.repository import Adw, GLib, GObject, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
+from . import sounds
 from .edition import DEV, NAME, OTHER_NAME
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
@@ -162,6 +163,94 @@ class ResetDialog(Adw.AlertDialog):
             error and f"Bluetooth could not forget the phone: {error}. Your settings were kept."))
 
 
+class SoundRow(Adw.ComboRow):
+    """Chooses the sound of calls or messages, plays it, and takes the user's own file."""
+    def __init__(self, app, kind, title, tell):
+        super().__init__(title=title, use_markup=False)
+        self.app, self.kind, self.tell = app, kind, tell
+        self.button = Gtk.Button(valign=Gtk.Align.CENTER, css_classes=["flat"])
+        self.button.connect("clicked", self._clicked)
+        self.add_suffix(self.button)
+        self._playing(False)
+        self._show()
+        self.connect("notify::selected", self._selected)
+
+    def _show(self):
+        self.keys = [key for _label, key in sounds.CHOICES[self.kind]]
+        labels = [label for label, _key in sounds.CHOICES[self.kind]]
+        if self.kind in self.app.config["own-sounds"]:
+            self.keys.append(sounds.OWN)
+            labels.append(self.app.config["own-sounds"][self.kind])
+        self.keys.append(None)
+        self.filling = True
+        self.set_model(Gtk.StringList.new([*labels, "Choose a file…"]))
+        self._select()
+
+    def _select(self):
+        choice = self.app.config[self.kind]
+        self.filling = True
+        self.set_selected(self.keys.index(choice) if choice in self.keys else 0)
+        self.filling = False
+        self.button.set_sensitive(choice != "none")
+
+    def _selected(self, *_):
+        if self.filling:
+            return
+        key = self.keys[self.get_selected()]
+        if key is None:
+            self._select()  # until a file is chosen
+            return self._ask()
+        self.app.set_option(self.kind, key)
+        self._select()
+        self._play()
+
+    def _playing(self, playing):
+        self.playing = playing
+        self.button.set_icon_name("media-playback-stop-symbolic" if playing
+                                  else "media-playback-start-symbolic")
+        self.button.set_tooltip_text("Stop" if playing else "Listen")
+
+    def _play(self):
+        turn = self.turn = object()  # an earlier sound may end after this one began
+        self._playing(self.app.sound.play(
+            sounds.path(self.kind, self.app.config[self.kind]),
+            lambda: self.turn is turn and self._playing(False)))
+
+    def _clicked(self, *_):
+        if self.playing:
+            self.app.sound.stop_playing()
+        else:
+            self._play()
+
+    def _ask(self):
+        kinds = Gtk.FileFilter(name="Sound files")
+        kinds.add_mime_type("audio/*")
+        kinds.add_mime_type("application/ogg")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(kinds)
+
+        def chosen(dialog, result):
+            try:
+                self.use(dialog.open_finish(result))
+            except GLib.Error as error:
+                if not error.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED):
+                    self.tell(f"Could not open: {error.message}")
+        Gtk.FileDialog(title=f"Choose a {self.get_title().lower()}",
+                       filters=filters).open(self.app.window, None, chosen)
+
+    def use(self, file):
+        def done(error):
+            self.set_sensitive(True)
+            if error:
+                return self.tell(error)
+            self._show()
+            if self.get_mapped():
+                self._play()
+        self.set_sensitive(False)
+        self.app.set_own_sound(self.kind, file.get_uri(),
+                               GLib.path_get_basename(file.get_parse_name())[:60], done)
+
+
 class Preferences(Adw.PreferencesDialog):
     def __init__(self, app):
         super().__init__(title="Preferences")
@@ -185,16 +274,30 @@ class Preferences(Adw.PreferencesDialog):
         for title, subtitle, value, changed in (
                 ("Start at login", "Runs in the background, ready for calls",
                  app.autostart, app.set_autostart),
-                ("Ring on this computer", "", app.config["ring"],
-                 lambda on: app.set_option("ring", on)),
                 ("Pause music during calls", "Videos too. They continue after the call",
                  app.config["pause-media"], lambda on: app.set_option("pause-media", on)),
                 ("Echo cancellation", "Keeps the other person from hearing themselves",
-                 app.config["echo-cancel"], lambda on: app.set_option("echo-cancel", on)),
-                ("Keypad sounds", "", app.config["key-sounds"],
-                 lambda on: app.set_option("key-sounds", on))):
+                 app.config["echo-cancel"], lambda on: app.set_option("echo-cancel", on))):
             if title != "Start at login" or not DEV:
                 general.add(self._switch(title, subtitle, value, changed))
+
+        self.sounds = Adw.PreferencesGroup(
+            title="Sounds", description="You can use your own files. Deskring keeps the first "
+            "30 seconds for the ringtone, and 10 for the message sound.")
+        page.add(self.sounds)
+        ring = self._switch("Ring on this computer", "", app.config["ring"],
+                            lambda on: app.set_option("ring", on))
+        self.sounds.add(ring)
+
+        def tell(text):
+            self.add_toast(Adw.Toast(title=text, use_markup=False))
+        self.ringtone = SoundRow(app, "ringtone", "Ringtone", tell)
+        self.message_sound = SoundRow(app, "message-sound", "Message sound", tell)
+        self.sounds.add(self.ringtone)
+        self.sounds.add(self.message_sound)
+        self.sounds.add(self._switch("Keypad sounds", "", app.config["key-sounds"],
+                                     lambda on: app.set_option("key-sounds", on)))
+        self.connect("closed", lambda *_: app.sound.stop_playing())
 
         quiet = Adw.PreferencesGroup(
             title="Do not disturb", description="No ringing, windows or banners from Deskring. "

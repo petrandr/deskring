@@ -39,6 +39,7 @@ from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .report import Reporter, app_version  # noqa: E402
 from .reportwindow import ReportDialog  # noqa: E402
+from . import sounds  # noqa: E402
 from .sound import Sound  # noqa: E402
 from .support import Talks, counted, is_time  # noqa: E402
 from .tracker import CallTracker  # noqa: E402
@@ -50,7 +51,9 @@ SOURCE = "https://github.com/petrandr/deskring"
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
-DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
+DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
+            "own-sounds": {},  # the names of the user's own files
+            "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": True,
             "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
             "media-sound": False, "messages": True,
@@ -352,6 +355,19 @@ class App(Adw.Application):
         elif name == "name":
             self.window.show_greeting()
 
+    def set_own_sound(self, kind, uri, name, on_done):
+        """Uses the user's own file as "ringtone" or "message-sound". Calls on_done(error)."""
+        resets = self.resets
+
+        def done(error):
+            if resets != self.resets:
+                return sounds.forget()
+            if not error:
+                self._save("own-sounds", self.config["own-sounds"] | {kind: name})
+                self._save(kind, sounds.OWN)
+            on_done(error)
+        sounds.keep_later(kind, uri, done)
+
     def set_bluetooth_name(self, name, on_done):
         """The name other devices see; "" puts back the one from before Deskring's. Calls
         on_done(error)."""
@@ -418,6 +434,8 @@ class App(Adw.Application):
         self.window.stack.set_visible_child_name("home")
         self.clear_missed()
         self.sound.stop()
+        self.sound.stop_playing()
+        sounds.forget()
         self.stop_recording()
         self.recordings.clear()
         self.window.recordings.update()
@@ -899,7 +917,7 @@ class App(Adw.Application):
             note.add_button_with_target("Message", "app.reply", target)
         self.send_notification("call" + call.path, note)
         if self.config["ring"] and call.state == "incoming" and not silenced:
-            self.sound.ring()
+            self.sound.ring(sounds.path("ringtone", self.config["ringtone"]))
 
     def _missed(self, call):
         now = GLib.DateTime.new_now_local()
@@ -1003,6 +1021,9 @@ class App(Adw.Application):
             return page.seen()
         page.fresh.add(key)
         page.update()
+        # Not into a call: the other person would hear it too.
+        if self._gets_through(message.address) and not self.telephony.calls:
+            self.sound.play(sounds.path("message-sound", self.config["message-sound"]))
         if self.link.connected:
             return  # the phone's own notification of it comes that way
         if self.locked and not self.config["show-text"]:

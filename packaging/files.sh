@@ -7,6 +7,7 @@ id=io.github.petrandr.Deskring
 app=$root/usr/share/deskring
 install -Dm644 -t "$app/deskring" deskring/*.py
 install -Dm644 -t "$app/data" data/icon.svg data/style.css
+install -Dm644 -t "$app/data/sounds" data/sounds/*.oga
 install -Dm755 -t "$app" deskring.sh
 install -dm755 "$root/usr/bin"
 ln -s ../share/deskring/deskring.sh "$root/usr/bin/deskring"

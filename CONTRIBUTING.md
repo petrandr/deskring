@@ -89,7 +89,7 @@ They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second 
 | `deskring/pipewire.py`, `echo.py`, `recording.py`, `headphones.py` | Sound during calls |
 | `deskring/report.py`, `reportwindow.py` | The problem report |
 | `deskring/tray.py` | The panel icon |
-| `data/` | The icon, stylesheet and app grid entry |
+| `data/` | The icon, stylesheet, app grid entry and sounds (made by `tools/make_sounds.py`) |
 | `packaging/` | The packages; `files.sh` is what they share, `24.04/` has the oFono settings |
 | `tests/` | Tests, and stand-ins for the phone (`fake_*.py`) |
 | `tools/demo.py` | The demo above. It also draws the README's screenshots |

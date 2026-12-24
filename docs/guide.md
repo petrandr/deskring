@@ -63,6 +63,15 @@ The speakers' sound reaches the microphone, so the other person would hear thems
 During calls Deskring runs PipeWire's echo canceller between the microphone and the call
 (`deskring/echo.py`). Preferences > Echo cancellation turns it off.
 
+### Ringtone and message sound
+
+Preferences > Sounds has the sound of calls and of text messages, each with a button to listen.
+"Choose a file…" takes your own: MP3, OGG, FLAC, WAV and whatever else the computer can play.
+Deskring keeps a copy of its first 30 seconds for calls, or 10 for messages, so the original can
+be moved or deleted. Do not disturb silences both sounds, and during a call messages arrive without one. Text
+messages have a sound when they come over Bluetooth (Preferences > Text messages); other
+notifications of the phone have none.
+
 ## Phone notifications
 
 Install KDE Connect on the phone and choose Connect phone in the Notifications tab.

@@ -28,7 +28,8 @@ and no cloud: everything stays between the phone and the computer.
   icon's menu.
 - **Text messages:** read and send SMS.
 - **Notifications:** see, dismiss and answer them, with the free KDE Connect app on the phone.
-- **Sound:** cancels echo, and pauses your music during calls.
+- **Sound:** cancels echo, and pauses your music during calls. Choose the ringtone and message
+  sound, or use your own files.
 - **Call recording:** off until you turn it on.
 - **Do not disturb**, for a while or on a daily schedule.
 - **Passcode** that hides everything when you are away. Incoming calls can still be answered.
