@@ -1,7 +1,8 @@
 <p align="center"><img src="data/icon.svg" width="96" alt=""></p>
 <h1 align="center">Deskring</h1>
-<p align="center">Your Android phone's calls, texts and notifications on your Ubuntu desktop.<br>
-Answer from the computer and leave the phone where it is.</p>
+<p align="center">Your Android phone's calls, texts and notifications on your computer.<br>
+Answer from there and leave the phone where it is.</p>
+<p align="center"><sub>For Linux today. Windows and macOS are planned for later.</sub></p>
 <p align="center">
   <a href="https://github.com/petrandr/deskring/releases/latest">Download</a> ·
   <a href="docs/guide.md">Guide</a> ·
@@ -51,45 +52,40 @@ and no cloud: everything stays between the phone and the computer.
 
 ## Install
 
-You need Ubuntu **26.04** or **24.04**, a computer with Bluetooth, and an Android phone.
-For Debian, Fedora, Arch and openSUSE see [below](#other-distributions).
-iPhones have not been tried.
+You need a computer with Linux and Bluetooth, and an Android phone. iPhones have not been
+tried.
 
-1. Download the .deb from the [latest release](https://github.com/petrandr/deskring/releases/latest):
-   on Ubuntu 24.04 the one with `ubuntu24.04` in its name, on 26.04 the other.
-
+1. Download the file for your system from the
+   [latest release](https://github.com/petrandr/deskring/releases/latest).
 2. Install it from the folder it was downloaded to, with the file's real name:
 
-   ```bash
-   sudo apt install ./deskring_VERSION_all.deb
-   ```
+   | System | File | Install with |
+   |---|---|---|
+   | Ubuntu 26.04 | `deskring_VERSION_all.deb` | `sudo apt install ./FILE` |
+   | Ubuntu 24.04 | `deskring_VERSION.ubuntu24.04_all.deb` | `sudo apt install ./FILE`, then restart |
+   | Debian 13 | `deskring_VERSION_all.deb` | `sudo apt install ./FILE` |
+   | Fedora 43 and newer | `deskring-VERSION-1.noarch.rpm` | `sudo dnf install ./FILE` |
+   | openSUSE Tumbleweed | `deskring-VERSION-1.noarch.rpm` | `sudo zypper install --allow-unsigned-rpm ./FILE` |
+   | Arch, Manjaro | `deskring-VERSION-1-any.pkg.tar.zst` | `sudo pacman -U ./FILE` |
 
-3. **On 24.04, restart the computer.** On 26.04 there is no need.
-4. Open **Deskring** from the app grid. It finds and pairs the phone with you. Keep the
-   phone's Bluetooth settings open meanwhile, and allow contacts, call history and messages.
-5. Log out and back in once after the first start, so that calls use the built-in microphone.
+3. Open **Deskring** from your apps. It finds and pairs the phone with you. Keep the phone's
+   Bluetooth settings open meanwhile, and allow contacts, call history and messages.
+4. Log out and back in once after the first start, so that calls use the built-in microphone.
+
+Every package is tested with a simulated phone. **Calls with a real phone have been tried on
+Ubuntu only** so far. If you use another system, please
+[tell how it went](https://github.com/petrandr/deskring/issues).
 
 Keep Deskring running to be told about calls. Closing the window is fine; **Quit** is not.
 Preferences > Start at login starts it by itself. The [guide](docs/guide.md) explains the rest.
 
-**Update** by installing a newer .deb the same way. **Remove** it with
-`sudo apt remove deskring`. Coming from PhoneDesk, its name before 1.2.0? Installing Deskring
-replaces it, and your settings move over at the first start.
+**Update** by installing a newer file the same way. **Remove** it like any other package, for
+example with `sudo apt remove deskring`. Coming from PhoneDesk, its name before 1.2.0?
+Installing Deskring replaces it, and your settings move over at the first start.
 
-### Other distributions
+### Notes for some systems
 
-These packages are new. Every one is tested with a simulated phone, but **calls with a real
-phone have been tried on Ubuntu only**. If you try one, please
-[tell how it went](https://github.com/petrandr/deskring/issues).
-
-| Distribution | File | Install with |
-|---|---|---|
-| Debian 13 | `deskring_VERSION_all.deb` | `sudo apt install ./FILE` |
-| Fedora 43 and newer | `deskring-VERSION-1.noarch.rpm` | `sudo dnf install ./FILE` |
-| openSUSE Tumbleweed | `deskring-VERSION-1.noarch.rpm` | `sudo zypper install --allow-unsigned-rpm ./FILE` |
-| Arch, Manjaro | `deskring-VERSION-1-any.pkg.tar.zst` | `sudo pacman -U ./FILE` |
-
-Others need PipeWire 1.4, WirePlumber 0.5, GTK 4.18 and libadwaita 1.7 or newer. On plain
+Systems not listed need PipeWire 1.4, WirePlumber 0.5, GTK 4.18 and libadwaita 1.7 or newer. On plain
 GNOME, the panel icon needs the AppIndicator extension; calls work without it. openSUSE does
 not package that one, so get it from [GNOME Extensions](https://extensions.gnome.org).
 
