@@ -56,9 +56,39 @@ and no cloud: everything stays between the phone and the computer.
 You need a computer with Linux and Bluetooth, and a smartphone. Deskring is made and tested with
 Android. iPhones connect too, but are [new to it](#good-to-know).
 
-1. Download the file for your system from the
-   [latest release](https://github.com/petrandr/deskring/releases/latest).
-2. Install it from the folder it was downloaded to, with the file's real name:
+1. Add Deskring's package source and install it. It then updates with the rest of the system.
+
+   **Ubuntu 26.04 and Debian 13**
+
+   ```bash
+   sudo wget -O /etc/apt/sources.list.d/deskring.sources https://petrandr.github.io/deskring/apt/deskring.sources
+   sudo apt update && sudo apt install deskring
+   ```
+
+   **Ubuntu 24.04** (restart afterwards)
+
+   ```bash
+   sudo wget -O /etc/apt/sources.list.d/deskring.sources https://petrandr.github.io/deskring/apt/deskring-ubuntu24.04.sources
+   sudo apt update && sudo apt install deskring
+   ```
+
+   **Fedora 43 and newer**
+
+   ```bash
+   sudo dnf config-manager addrepo --from-repofile=https://petrandr.github.io/deskring/rpm/deskring.repo
+   sudo dnf install deskring
+   ```
+
+   **openSUSE Tumbleweed**
+
+   ```bash
+   sudo zypper addrepo --refresh https://petrandr.github.io/deskring/rpm/deskring.repo
+   sudo zypper install deskring
+   ```
+
+2. **Arch, Manjaro**, or if you would rather not add a source: download the file for your system
+   from the [latest release](https://github.com/petrandr/deskring/releases/latest) and install it
+   from that folder, with the file's real name.
 
    | System | File | Install with |
    |---|---|---|
@@ -80,9 +110,9 @@ Ubuntu only** so far. If you use another system, please
 Keep Deskring running to be told about calls. Closing the window is fine; **Quit** is not.
 Preferences > Start at login starts it by itself. The [guide](docs/guide.md) explains the rest.
 
-**Update** by installing a newer file the same way. **Remove** it like any other package, for
-example with `sudo apt remove deskring`. Coming from PhoneDesk, its former name?
-Installing Deskring replaces it, and your settings move over at the first start.
+**Update** a downloaded file by installing a newer one the same way. **Remove** Deskring like any
+other package, for example with `sudo apt remove deskring`. Coming from PhoneDesk, its former
+name? Installing Deskring replaces it, and your settings move over at the first start.
 
 ### Notes for some systems
 
