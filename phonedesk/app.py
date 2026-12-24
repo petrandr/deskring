@@ -21,7 +21,7 @@ from .homepage import DAYS  # noqa: E402
 from .link import PhoneLink  # noqa: E402
 from .mainwindow import MainWindow  # noqa: E402
 from .notifications import PairPanel  # noqa: E402
-from . import pipewire  # noqa: E402
+from . import headphones, pipewire  # noqa: E402
 from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .messages import Messages, can_reply, conversation_key  # noqa: E402
@@ -52,6 +52,7 @@ DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "bluetooth-name": "", "bluetooth-name-before": "",  # "": the computer's own
             "quiet": "", "quiet-skipped": "", "quiet-daily": False,  # see quiet.py
             "quiet-from": "22:00", "quiet-to": "07:00", "quiet-favorites": True,
+            "headphones": {},  # how calls sound in them, see headphones.py
             "reminders": {},  # to call back, see reminders.py
             "missed-alerts": [],  # ids, as the desktop keeps them after PhoneDesk quits
             "calls-seen": "",  # the newest call when the calls were last looked at
@@ -92,6 +93,8 @@ class App(Adw.Application):
         self.routed = {}  # stream id -> device name, during a call
         self.audio_timer = self.audio_soon = 0
         self.checked_speakers = None
+        self.asked_about = None  # Headphones
+        self.heard_in = {}  # Headphones -> seconds of this call
         self.connecting = ""  # the phone the user asked to connect to
         self.syncing = False
         self.declining = {}  # call path -> (number, name, text) to send once it has ended
@@ -204,6 +207,8 @@ class App(Adw.Application):
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
         add("remind", self._remind_soon, "s")
+        add("sounded-clear", lambda key: self._sounded(key, True), "s")
+        add("broke-up", lambda key: self._sounded(key, False), "s")
         add("answer", lambda path: self._with_call(path, self.telephony.answer), "s")
         add("reject", lambda path: self._with_call(path, self.reject), "s")
         add("reply", lambda path: self._with_call(path, self._choose_reply), "s")
@@ -347,6 +352,8 @@ class App(Adw.Application):
         self.synced = set()
         self.link.reset()
         self._forget_messages()
+        self.heard_in, self.asked_about = {}, None
+        self.withdraw_notification("sound")
         self.book.set([], [])
         self.window.show_book(self.book)
         self.window.entry.set_text("")
@@ -616,6 +623,7 @@ class App(Adw.Application):
             self.routed = {}
             self.checked_speakers = None
             self.echo.stop()
+            self._ask_how_it_sounded()
             return GLib.SOURCE_REMOVE
         objects = pipewire.dump()
         audio = pipewire.read(objects)
@@ -646,7 +654,53 @@ class App(Adw.Application):
                 self.sound.if_silent(speaker, lambda: self.tell(
                     "The speaker for this call is muted, so you will not hear it"))
         self.call_window.show_devices(audio)
+        self._check_headphones(objects, audio)
         return GLib.SOURCE_CONTINUE
+
+    def _check_headphones(self, objects, audio):
+        used = headphones.in_call(objects, audio.speaker_name)
+        speaker = headphones.wired_speaker(audio.speakers)
+        self.call_window.show_warning(
+            headphones.warning(used, self.config["headphones"]) if speaker else "",
+            lambda: self.choose_device("speaker", speaker))
+        if used and used.shared and any(c.state == "active" for c in self.telephony.calls):
+            self.heard_in[used] = self.heard_in.get(used, 0) + 1
+
+    def _ask_how_it_sounded(self):
+        """Once for each pair of headphones that share a chip with the phone."""
+        used = max(self.heard_in, key=self.heard_in.get, default=None)
+        seconds = self.heard_in.get(used, 0)
+        self.heard_in = {}
+        if seconds < headphones.ENOUGH or used.key in self.config["headphones"]:
+            return
+        self.asked_about = used
+        note = Gio.Notification.new("Did the call sound clear?")
+        note.set_body(f"You heard it in {used.name}")
+        note.set_default_action("app.open")
+        if self.quiet:
+            note.set_priority(Gio.NotificationPriority.LOW)
+        target = GLib.Variant("s", used.key)
+        note.add_button_with_target("Yes", "app.sounded-clear", target)
+        note.add_button_with_target("It broke up", "app.broke-up", target)
+        self.send_notification("sound", note)
+
+    def _sounded(self, key, clear):
+        used, self.asked_about = self.asked_about, None
+        self.withdraw_notification("sound")
+        if not used or used.key != key:
+            return  # answered already, or from before a restart
+        self._save("headphones", self.config["headphones"] | {
+            key: {"name": used.name, "clear": clear}})
+        if clear:
+            return
+        speaker = headphones.wired_speaker(pipewire.read(pipewire.dump()).speakers)
+        if speaker:
+            self.choose_device("speaker", speaker)
+            self.tell("Calls now use this computer's own speakers. "
+                      "Change it in the call window")
+
+    def forget_how_it_sounded(self):
+        self._save("headphones", {})
 
     def _follow_audio_soon(self):
         """The echo canceller is ready in a moment; until then the call has an echo."""

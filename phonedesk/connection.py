@@ -1,6 +1,8 @@
 """The window that tells how the phone is connected and what came from it."""
 from gi.repository import Adw, Gtk
 
+from . import headphones, pipewire
+
 
 def many(count, what):
     return f"{count} {what}{'' if count == 1 else 's'}"
@@ -15,7 +17,7 @@ class ConnectionDialog(Adw.PreferencesDialog):
         for title, description, rows in (
                 ("Bluetooth", "For calls, contacts and text messages",
                  ("Phone", "Status", "Contacts and calls", "Text messages",
-                  "Music and videos", "Phone's address")),
+                  "Music and videos", "Calls in headphones", "Phone's address")),
                 ("Wi-Fi", "For the phone's notifications, through KDE Connect and encrypted",
                  ("Phone", "Status", "Phone's address")),
                 ("This computer", "", ("Bluetooth name", "KDE Connect name"))):
@@ -36,6 +38,10 @@ class ConnectionDialog(Adw.PreferencesDialog):
         app.bluetooth.read_name(
             lambda name, _own: self._set("This computer", "Bluetooth name", name))
         self._set("This computer", "KDE Connect name", app.link.name)
+        self.again = Gtk.Button(label="Ask again", valign=Gtk.Align.CENTER)
+        self.again.connect("clicked", lambda *_: (app.forget_how_it_sounded(), self._show()))
+        self.rows["Bluetooth", "Calls in headphones"].add_suffix(self.again)
+        self.objects = pipewire.dump()
         messages = app.messages
         handlers = [(app, app.connect("state-changed", self._show)),
                     (messages, messages.connect("changed", self._show))]
@@ -73,6 +79,10 @@ class ConnectionDialog(Adw.PreferencesDialog):
                   else "Not loaded")
         self._set("Bluetooth", "Music and videos", "Play on this computer"
                   if app.config["media-sound"] else "Stay on the phone")
+        found = headphones.connected(self.objects, address).values()
+        self._set("Bluetooth", "Calls in headphones",
+                  headphones.summary(found, app.config["headphones"], bool(address)))
+        self.again.set_visible(bool(app.config["headphones"]))
         peer = link.connected
         self._set("Wi-Fi", "Phone", link.paired["name"] if link.paired else "")
         self._set("Wi-Fi", "Status", "Connected" if peer

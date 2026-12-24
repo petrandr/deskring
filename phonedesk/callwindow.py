@@ -109,6 +109,16 @@ class CallWindow(Adw.Window):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self.box)
         content.append(devices)
+        self.warning = Gtk.Box(spacing=12, visible=False, css_classes=["other-call"],
+                               margin_start=16, margin_end=16, margin_bottom=18)
+        self.warning_text = Gtk.Label(xalign=0, wrap=True, hexpand=True, max_width_chars=24,
+                                      css_classes=["caption"])
+        self.warning.append(self.warning_text)
+        use = Gtk.Button(label="Use speakers", valign=Gtk.Align.CENTER, css_classes=["record"])
+        use.connect("clicked", lambda *_: self._use_speakers())
+        self.warning.append(use)
+        self._use_speakers = lambda: None
+        content.append(self.warning)
         view = Adw.ToolbarView(content=content)
         self.record = Gtk.Button(css_classes=["record"], visible=False)
         self.record.connect("clicked", lambda *_: self._toggle_recording())
@@ -129,6 +139,12 @@ class CallWindow(Adw.Window):
         # Moving to another microphone would briefly let a muted voice through.
         self.microphone.set_sensitive(not self.app.sound.muted)
 
+    def show_warning(self, text, use_speakers):
+        """About the headphones the call is heard in."""
+        self._use_speakers = use_speakers
+        self.warning_text.set_label(text)
+        self.warning.set_visible(bool(text))
+
     def show_calls(self, calls):
         # The ringing call first: it is the one that needs a decision.
         calls = sorted(calls, key=lambda c: (not c.ringing, c.state == "held"))
@@ -140,6 +156,7 @@ class CallWindow(Adw.Window):
         self.show_recording()
         if not calls:
             self._keys_open = False
+            self.warning.set_visible(False)
             self.set_visible(False)
 
     def _toggle_recording(self):

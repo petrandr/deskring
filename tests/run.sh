@@ -2,6 +2,7 @@
 # Runs the test files side by side.
 cd "$(dirname "$0")/.." || exit 1
 python3 -W ignore -m unittest tests/test_echo.py & echo=$!
+python3 -W ignore -m unittest tests/test_headphones.py & headphones=$!
 python3 -W ignore -m unittest tests/test_link.py & link=$!
 python3 -W ignore -m unittest tests/test_lists.py & lists=$!
 python3 -W ignore -m unittest tests/test_messages.py & messages=$!
@@ -10,6 +11,7 @@ python3 -W ignore -m unittest tests/test_recorder.py & recorder=$!
 python3 -W ignore -m unittest tests/test_recording.py & recording=$!
 python3 -W ignore -m unittest tests/test_phonedesk.py; result=$?
 wait $echo || result=1
+wait $headphones || result=1
 wait $link || result=1
 wait $lists || result=1
 wait $players || result=1

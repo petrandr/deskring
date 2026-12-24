@@ -122,8 +122,13 @@ Quit PhoneDesk and delete ~/.config/phonedesk/passcode.json.
 
 The call window has a Speaker and a Microphone choice. They can be changed during a
 call and are remembered on each computer. "Automatic" is the system's speaker and, set
-up for WirePlumber on first start, the built-in microphone. Some Bluetooth adapters
-cannot carry the phone and a Bluetooth headset together, and the call breaks up.
+up for WirePlumber on first start, the built-in microphone.
+
+Some Bluetooth chips cannot carry the phone and Bluetooth headphones together, and the call
+breaks up. No chip tells so beforehand. PhoneDesk warns in the call window when both share
+one, asks after the first such call how it sounded, and from then on uses the computer's own
+speakers if it broke up. The answer is saved with the headphones' name and address; see
+Connection > Calls in headphones. A second Bluetooth adapter for the headphones may help.
 
 The speakers' sound reaches the microphone, so the other person would hear themselves.
 During calls PhoneDesk runs PipeWire's echo canceller between the microphone and the call
