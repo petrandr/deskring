@@ -43,8 +43,15 @@ after it. This works with players that Ubuntu's own media controls show, browser
 ## Sound
 
 The call window has a Speaker and a Microphone choice. They can be changed during a
-call and are remembered on each computer. "Automatic" is the system's speaker and, set
-up for WirePlumber on first start, the built-in microphone.
+call and are remembered on each computer. "Automatic" is the speaker and the microphone
+chosen in the system's sound settings. A Bluetooth microphone is left out, as it often breaks
+up the call; one of the computer's own is used then. On first start, Deskring sets that one up
+for WirePlumber too, for the first moment of a call.
+
+The call window tells when the other person cannot hear you, as your microphone is muted or
+its volume is zero, and when the phone has kept the sound of the call. Phones often do so for
+calls that are started or answered on the phone itself: choose the computer under Audio or
+Bluetooth on the phone's call screen.
 
 Some Bluetooth chips cannot carry the phone and Bluetooth headphones together, and the call
 breaks up. No chip tells so beforehand. Deskring warns in the call window when both share

@@ -116,6 +116,10 @@ class Sound:
         except (OSError, subprocess.TimeoutExpired):
             return False
 
+    def unmute(self, nodes):
+        """What was muted elsewhere, as with a key of the keyboard."""
+        return self._set_mute(nodes, False)
+
     def set_muted(self, muted):
         """Mutes the microphone the call is using. Returns whether that worked."""
         if muted == self.muted:

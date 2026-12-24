@@ -114,10 +114,10 @@ class CallWindow(Adw.Window):
         self.warning_text = Gtk.Label(xalign=0, wrap=True, hexpand=True, max_width_chars=24,
                                       css_classes=["caption"])
         self.warning.append(self.warning_text)
-        use = Gtk.Button(label="Use speakers", valign=Gtk.Align.CENTER, css_classes=["record"])
-        use.connect("clicked", lambda *_: self._use_speakers())
-        self.warning.append(use)
-        self._use_speakers = lambda: None
+        self.help = Gtk.Button(valign=Gtk.Align.CENTER, css_classes=["record"])
+        self.help.connect("clicked", lambda *_: self._help())
+        self.warning.append(self.help)
+        self._help = lambda: None
         content.append(self.warning)
         view = Adw.ToolbarView(content=content)
         self.record = Gtk.Button(css_classes=["record"], visible=False)
@@ -139,9 +139,11 @@ class CallWindow(Adw.Window):
         # Moving to another microphone would briefly let a muted voice through.
         self.microphone.set_sensitive(not self.app.sound.muted)
 
-    def show_warning(self, text, use_speakers):
-        """About the headphones the call is heard in."""
-        self._use_speakers = use_speakers
+    def show_warning(self, text, button="", run=lambda: None):
+        """About the sound of the call. button: what can be done about it, by run."""
+        self._help = run
+        self.help.set_label(button)
+        self.help.set_visible(bool(button))
         self.warning_text.set_label(text)
         self.warning.set_visible(bool(text))
 

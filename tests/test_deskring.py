@@ -144,6 +144,13 @@ class MicrophoneRuleTest(unittest.TestCase):
             with open(path) as f:
                 self.assertIn('target.object = "alsa_input.pci"', f.read())
             self.assertEqual(pipewire.set_up_microphone(folder), "")
+            os.unlink(path)  # and the one that is chosen in the system, if there are several
+            dump.return_value += [node(3, "alsa_input.usb"), {
+                "id": 9, "type": "PipeWire:Interface:Metadata",
+                "props": {"metadata.name": "default"}, "metadata": [
+                    {"key": "default.audio.source", "value": {"name": "alsa_input.usb"}}]}]
+            self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.usb")
+            dump.return_value = dump.return_value[:2]
             with mock.patch("deskring.pipewire.version", return_value=(1, 0)):
                 self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
             with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-deskring.lua")) as f:

@@ -48,17 +48,9 @@ def clean(text, words=()):
     return text
 
 
-def _volume(node):
-    props = {k: v for part in (node.get("params") or {}).get("Props") or []
-             for k, v in part.items()}
-    levels = props.get("channelVolumes")
-    percent = round(100 * max(levels) ** (1 / 3)) if levels else None
-    return percent, bool(props.get("mute"))
-
-
 def _describe(node):
     """Returns (text, whether nothing would be heard through it)."""
-    percent, muted = _volume(node)
+    percent, muted = pipewire.volume(node)
     parts = [node.get("state") or "", "" if percent is None else f"volume {percent}%",
              "MUTED" if muted else "", node.get("error") or ""]
     return ", ".join(filter(None, parts)), muted or percent == 0

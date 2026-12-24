@@ -63,6 +63,9 @@ class Audio:
     microphones_in_use: list = field(default_factory=list)  # behind the echo canceller too
     echo: dict = field(default_factory=dict)  # the echo canceller's nodes, name -> id
     default_microphone: str = ""  # what WirePlumber's rule gives calls
+    system_microphone: str = ""   # the one chosen in the system, unless it is a Bluetooth one
+    muted: list = field(default_factory=list)  # what keeps our voice from the call
+    turned_down: bool = False     # the same, but by a volume of zero
     speaker_name: str = ""        # the one in use
 
 
@@ -71,6 +74,25 @@ def dump():
         return json.loads(subprocess.run(["pw-dump"], capture_output=True, timeout=5).stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
+
+
+def volume(info):
+    """(percent or None, muted) of a node's info."""
+    props = {k: v for part in (info.get("params") or {}).get("Props") or []
+             for k, v in part.items()}
+    levels = props.get("channelVolumes")
+    return round(100 * max(levels) ** (1 / 3)) if levels else None, bool(props.get("mute"))
+
+
+def _system_microphone(objects):
+    for o in objects:
+        if o.get("type", "").endswith(":Metadata") and \
+                (o.get("props") or {}).get("metadata.name") == "default":
+            for entry in o.get("metadata") or []:
+                if entry.get("key") == "default.audio.source" and \
+                        isinstance(entry.get("value"), dict):
+                    return entry["value"].get("name", "")
+    return ""
 
 
 def read(objects):
@@ -104,11 +126,17 @@ def read(objects):
     speakers = sorted({n["input-node-id"] for n in links
                        if n.get("output-node-id") in out and n.get("input-node-id") in nodes
                        and nodes[n["input-node-id"]].get("media.class") == "Audio/Sink"})
+    found, chosen = devices("Audio/Source"), _system_microphone(objects)
+    volumes = [(i, *volume(o.get("info") or {})) for o in objects
+               if (i := o["id"]) in microphones or i in into]
     return Audio(
-        devices("Audio/Sink"), devices("Audio/Source"), out, into,
+        devices("Audio/Sink"), found, out, into,
         speakers, sorted(microphones), echo,
         next((str(nodes[i]["target.object"]) for i in into
               if nodes[i].get("target.object")), ""),
+        next((d.name for d in found if d.name == chosen and not d.bluetooth), ""),
+        [i for i, _percent, muted in volumes if muted],
+        any(percent == 0 for _i, percent, _muted in volumes),
         nodes[speakers[0]].get("node.name", "") if speakers else "")
 
 
@@ -181,8 +209,9 @@ def change_links(add, remove):
 
 
 def set_up_microphone(config_dir):
-    """Has calls use the built-in microphone, from the next login on. Returns its name
-    if this was just set up, or "" if it already was or there is no such microphone.
+    """Has calls begin with a microphone of this computer, from the next login on. Returns its
+    name if this was just set up, or "" if it already was or there is no such microphone.
+    During the call the app moves it to the one that is chosen in the system.
 
     Taking the microphone of a Bluetooth headset would need a second voice link next to
     the phone's, which one adapter may not carry: on Intel's 8087:0a2b both went silent
@@ -192,7 +221,9 @@ def set_up_microphone(config_dir):
     path = os.path.join(config_dir, "wireplumber", file)
     if os.path.exists(path):
         return ""
-    name = next((d.name for d in read(dump()).microphones if not d.bluetooth), "")
+    audio = read(dump())
+    name = audio.system_microphone or next(
+        (d.name for d in audio.microphones if not d.bluetooth), "")
     if name:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:

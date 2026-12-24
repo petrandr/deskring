@@ -47,6 +47,7 @@ DONATIONS = "https://ko-fi.com/petrosandreou"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
+AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
 DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": True,
             "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
@@ -103,6 +104,7 @@ class App(Adw.Application):
         self.routed = {}  # stream id -> device name, during a call
         self.audio_timer = self.audio_soon = 0
         self.checked_speakers = None
+        self.away_since = None  # the sound of the call is not on this computer
         self.asked_about = None  # Headphones
         self.heard_in = {}  # Headphones -> seconds of this call
         self.connecting = ""  # the phone the user asked to connect to
@@ -668,14 +670,14 @@ class App(Adw.Application):
         if not self.telephony.calls:
             self.audio_timer = 0
             self.routed = {}
-            self.checked_speakers = None
+            self.checked_speakers = self.away_since = None
             self.echo.stop()
             self.report.end()
             self._ask_how_it_sounded()
             return GLib.SOURCE_REMOVE
         objects = pipewire.dump()
         audio = pipewire.read(objects)
-        microphone = self.config["microphone"]
+        microphone = self.config["microphone"] or audio.system_microphone
         targets = [(stream, self.config["speaker"]) for stream in audio.voice_out]
         if not self.config["echo-cancel"]:
             self.echo.stop()
@@ -703,17 +705,44 @@ class App(Adw.Application):
                     "The speaker for this call is muted, so you will not hear it"))
         self.call_window.show_devices(audio)
         self.report.look(objects, audio, self.telephony.calls, self.config["echo-cancel"])
-        self._check_headphones(objects, audio)
+        self._show_sound_problem(objects, audio)
         return GLib.SOURCE_CONTINUE
 
-    def _check_headphones(self, objects, audio):
+    def _sound_is_away(self, audio):
+        """Whether the phone kept the sound of the call for itself."""
+        now = time.monotonic()
+        if self.testing or audio.voice_out or audio.voice_in or \
+                not any(c.state == "active" for c in self.telephony.calls):
+            self.away_since = None
+            return False
+        self.away_since = self.away_since or now
+        return now - self.away_since >= AWAY_SECONDS
+
+    def _show_sound_problem(self, objects, audio):
+        """The most serious one, for as long as it lasts."""
         used = headphones.in_call(objects, audio.speaker_name)
         speaker = headphones.wired_speaker(audio.speakers)
-        self.call_window.show_warning(
-            headphones.warning(used, self.config["headphones"]) if speaker else "",
-            lambda: self.choose_device("speaker", speaker))
+        if self._sound_is_away(audio):
+            problem = ("The sound of this call is on your phone. To move it here, choose this "
+                       "computer under Audio or Bluetooth on the phone's call screen",)
+        elif audio.muted and not self.sound.muted:  # not by the button of this window
+            problem = ("Your microphone is muted on this computer, so the other person cannot "
+                       "hear you", "Unmute", lambda: self._unmute(audio.muted))
+        elif audio.turned_down and not self.sound.muted:
+            problem = ("Your microphone's volume is zero, so the other person cannot hear you. "
+                       "Turn it up in the sound settings",)
+        elif speaker and (text := headphones.warning(used, self.config["headphones"])):
+            problem = text, "Use speakers", lambda: self.choose_device("speaker", speaker)
+        else:
+            problem = ("",)
+        self.call_window.show_warning(*problem)
         if used and used.shared and any(c.state == "active" for c in self.telephony.calls):
             self.heard_in[used] = self.heard_in.get(used, 0) + 1
+
+    def _unmute(self, nodes):
+        if not self.sound.unmute(nodes):
+            self.tell("Could not unmute the microphone. Try the system's sound settings")
+        self._follow_audio_soon()
 
     def _ask_how_it_sounded(self):
         """Once for each pair of headphones that share a chip with the phone."""
