@@ -2,7 +2,7 @@
 <h1 align="center">Deskring</h1>
 <p align="center">Your smartphone's calls, texts and notifications on your computer.<br>
 Answer from there and leave the phone where it is.</p>
-<p align="center"><sub>For Linux today. Windows and macOS are planned for later.</sub></p>
+<p align="center"><sub>For Linux today. Windows is being looked into.</sub></p>
 <p align="center">
   <a href="https://github.com/petrandr/deskring/releases/latest">Download</a> ·
   <a href="docs/guide.md">Guide</a> ·
