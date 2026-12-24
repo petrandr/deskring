@@ -7,6 +7,7 @@ from .contacts import number_key
 from .messages import can_reply, conversation_key
 from .messagespage import ConversationRow, time_text
 from .radar import Radar
+from .reminders import reminder_menu, time_text as reminder_time
 
 DAYS = 7  # a missed call is worth returning this long
 FAVORITES, CALLS, MESSAGES, NOTIFICATIONS = 8, 4, 3, 3
@@ -84,7 +85,7 @@ class HomePage(Adw.Bin):
         chats = app.messages.conversations if app.config["messages"] else []
         lately = (now - timedelta(days=1)).isoformat()
         new = sum(m.when >= lately for c in chats for m in c.unread)
-        favorites = [i for i in self.window.contacts if i.favorite][:FAVORITES]
+        favorites = [i for i in self.window.contacts if i.marked][:FAVORITES]
         notices = sorted((r.notification for r in self.window.notifications.rows.values()),
                          key=lambda n: n.time, reverse=True)
         loaded = app.book.contacts or app.book.history or chats or notices
@@ -102,7 +103,7 @@ class HomePage(Adw.Bin):
         drawn = (now.date(), calls, names, ready, chats[:MESSAGES], people,
                  [(i.name, i.numbers) for i in favorites],
                  [(n.id, n.time, n.title, n.text) for n in notices[:NOTIFICATIONS]],
-                 len(notices))
+                 len(notices), [app.reminder(h.number) for h, _n in calls])
         if drawn == self._drawn:  # leaves the focus where it is
             return
         self._drawn = drawn
@@ -120,7 +121,7 @@ class HomePage(Adw.Bin):
         if chats:
             rows = self._rows([ConversationRow(c, name)
                                for c, name in zip(chats[:MESSAGES], people)])
-            rows.connect("row-activated", lambda _l, row: self._write(row.key))
+            rows.connect("row-activated", lambda _l, row: self.write(row.key))
             self._section("Messages", "messages", rows)
         if notices:
             rows = self._rows([self._notice(n) for n in notices[:NOTIFICATIONS]])
@@ -130,7 +131,7 @@ class HomePage(Adw.Bin):
     def _go(self, page):
         self.window.stack.set_visible_child_name(page)
 
-    def _write(self, key, address=""):
+    def write(self, key, address=""):
         self._go("messages")
         self.window.messages.show(key, address)
 
@@ -182,19 +183,27 @@ class HomePage(Adw.Bin):
     def _call(self, h, count, name, can_write):
         when = datetime.fromisoformat(h.when)
         day = time_text(h.when)
+        missed = day if when.date() == date.today() else f"{day}, {when:%H:%M}"
+        reminder = self.app.reminder(h.number)
+        if reminder:
+            missed += f" · Reminder: {reminder_time(reminder['at'], datetime.now())}"
         line = self._line(name, name != h.number, f"{name} ({count})" if count > 1 else name,
-                          day if when.date() == date.today() else f"{day}, {when:%H:%M}",
+                          missed,
                           "call-missed-symbolic")
         buttons = [("object-select-symbolic", "No need to return",
                     lambda *_: self.app.dismiss_missed(h)),
                    ("call-start-symbolic", f"Call {name}", lambda *_: self.app.dial(h.number))]
+        buttons.insert(1, ("alarm-symbolic", "Remind me to call back", lambda b: reminder_menu(
+            self.app, b, h.number, name, h.when)))
         if can_write and can_reply(h.number):
-            buttons.insert(1, ("mail-unread-symbolic", f"Write to {name}", lambda *_: self._write(
+            buttons.insert(2, ("mail-unread-symbolic", f"Write to {name}", lambda *_: self.write(
                 conversation_key(h.number), h.number)))
         actions = Gtk.Box(spacing=2, valign=Gtk.Align.CENTER)
         for icon, tip, run in buttons:
             button = Gtk.Button(icon_name=icon, tooltip_text=tip, css_classes=[
-                "flat", "circular", *(["row-call"] if icon.startswith("call") else [])])
+                "flat", "circular", *(["row-call"] if icon.startswith("call") else
+                                       ["reminding"] if icon.startswith("alarm") and reminder
+                                       else [])])
             button.connect("clicked", run)
             actions.append(button)
         line.append(actions)

@@ -417,8 +417,8 @@ class Messages(GObject.Object):
                       lambda _value, error, m=message: answered(error, m))
         self.emit("changed")
 
-    def send(self, address, text, on_error):
-        """Calls on_error(text) if the phone did not take it."""
+    def send(self, address, text, on_error, on_sent=lambda: None):
+        """Calls on_error(text) if the phone did not take it, else on_sent()."""
         if self.state != "ready":
             return on_error("Your phone is not connected")
         self._sent += 1
@@ -442,6 +442,7 @@ class Messages(GObject.Object):
             if key in self.found:
                 self.found[key] = replace(self.found[key], state="passed")
             self.emit("changed")
+            on_sent()
             for seconds in (2, 10):  # if the phone does not report it
                 GLib.timeout_add_seconds(seconds, lambda: self.refresh() and False)
         self._ask(push, done)

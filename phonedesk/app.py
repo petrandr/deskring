@@ -24,9 +24,12 @@ from .notifications import PairPanel  # noqa: E402
 from . import pipewire  # noqa: E402
 from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .passcode import Passcode  # noqa: E402
-from .messages import Messages, conversation_key  # noqa: E402
+from .messages import Messages, can_reply, conversation_key  # noqa: E402
+from .players import Players  # noqa: E402
 from .phones import Phones  # noqa: E402
 from .preferences import Preferences  # noqa: E402
+from .quiet import FOREVER, quiet_until, turned  # noqa: E402
+from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .sound import Sound  # noqa: E402
 from .telephony import Telephony  # noqa: E402
@@ -42,8 +45,14 @@ DEFAULTS = {"ring": True, "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": True,
             "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
             "media-sound": False, "messages": True,
-            "recording": False,
+            "recording": False, "pause-media": True,
+            "replies": ["Can't talk now. I'll call you back soon.",
+                        "I'm in a meeting. I'll call you later.",
+                        "Is it urgent? Please text me.", ""],
             "bluetooth-name": "", "bluetooth-name-before": "",  # "": the computer's own
+            "quiet": "", "quiet-skipped": "", "quiet-daily": False,  # see quiet.py
+            "quiet-from": "22:00", "quiet-to": "07:00", "quiet-favorites": True,
+            "reminders": {},  # to call back, see reminders.py
             "missed-alerts": [],  # ids, as the desktop keeps them after PhoneDesk quits
             "calls-seen": "",  # the newest call when the calls were last looked at
             "returned": {},  # number -> the missed call that needs no call back
@@ -85,6 +94,8 @@ class App(Adw.Application):
         self.checked_speakers = None
         self.connecting = ""  # the phone the user asked to connect to
         self.syncing = False
+        self.declining = {}  # call path -> (number, name, text) to send once it has ended
+        self.quiet = ""  # until when not to disturb
         self.synced_at = None
         self.starting = True  # until the first attempt to reach the phone is over
         self.sync_result = ""
@@ -135,6 +146,7 @@ class App(Adw.Application):
         self.bluetooth.listen(lambda: self.phones.paired)
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.telephony = Telephony(session)
+        self.players = Players(session)
         self.tray = Tray(session, APP_ID, "PhoneDesk", ICON, self.window_present)
         self.link = PhoneLink(
             os.path.join(GLib.get_user_data_dir(), "phonedesk", "link"),
@@ -160,6 +172,9 @@ class App(Adw.Application):
             Gio.DBusSignalFlags.NONE,
             lambda *args: self.lock() if args[5].unpack()[0] else None)
         GLib.timeout_add_seconds(5, self._lock_if_unused)
+        GLib.timeout_add_seconds(10, self._check_reminders)
+        GLib.timeout_add_seconds(5, self._follow_quiet)
+        self._follow_quiet()
         self.touch()
         if self.locked:
             self.window.set_locked(True)
@@ -187,8 +202,11 @@ class App(Adw.Application):
         add("sync", self._refresh)
         add("open", self.window_present)
         add("dial", self.dial, "s")
+        add("quiet", self.set_quiet, "s")
+        add("remind", self._remind_soon, "s")
         add("answer", lambda path: self._with_call(path, self.telephony.answer), "s")
         add("reject", lambda path: self._with_call(path, self.reject), "s")
+        add("reply", lambda path: self._with_call(path, self._choose_reply), "s")
         add("preferences", self.show_preferences)
         add("connection", self._connection)
         add("show-message", self._show_message, "s")
@@ -253,6 +271,8 @@ class App(Adw.Application):
             self.sound.stop()
         elif name == "auto-connect":
             self._reconnect()
+        elif name.startswith("quiet"):
+            self._follow_quiet()
         elif name == "messages":
             if value:
                 self.open_messages(again=True)
@@ -351,6 +371,7 @@ class App(Adw.Application):
         self._apply_appearance()
         self.window.show_greeting()
         self._recording_changed()
+        self._follow_quiet()
         self.window.setup.restart()
         self.window.show_home()
 
@@ -359,6 +380,7 @@ class App(Adw.Application):
         self.sound.stop()
         self.sound.set_muted(False)
         self.echo.stop()
+        self.players.resume(at_once=True)
         self.quit()
 
     def window_present(self):
@@ -396,6 +418,44 @@ class App(Adw.Application):
             kept.update(dict.fromkeys(keys, on))
         self._save("favorites", kept)
         self.window.show_favorites()
+
+    # Do not disturb: no ringing, windows or banners. Everything is still listed.
+
+    def set_quiet(self, choice):
+        try:
+            for key, value in turned(self.config, choice, datetime.now()).items():
+                self._save(key, value)
+        except ValueError:  # from elsewhere, over D-Bus
+            return
+        self._follow_quiet()
+        if self.quiet and any(self.silenced(c) for c in self.telephony.calls):
+            self.sound.stop()
+
+    def _follow_quiet(self):
+        quiet = quiet_until(self.config, datetime.now())
+        if quiet != self.quiet:
+            self.quiet = quiet
+            self._show_tray()
+        self.window.show_quiet(self.quiet_text)
+        return GLib.SOURCE_CONTINUE
+
+    @property
+    def quiet_text(self):
+        return "" if not self.quiet else "Do not disturb" if self.quiet == FOREVER else (
+            f"Do not disturb until {time_text(self.quiet, datetime.now())}")
+
+    def _gets_through(self, number):
+        """Whether someone may disturb now. Favorites may, from any of their numbers."""
+        if not self.quiet:
+            return True
+        if not self.config["quiet-favorites"] or not number_key(number):
+            return False
+        name = self.book.name_for(number)
+        return self.is_favorite([number, *(c.number for c in self.book.contacts
+                                           if name and c.name == name)])
+
+    def silenced(self, call):
+        return call.ringing and not self._gets_through(call.number)
 
     # Calls
 
@@ -440,15 +500,70 @@ class App(Adw.Application):
 
     def reject(self, call):
         self.tracker.decline(call.path)
-        self.telephony.hang_up(
-            call, on_error=lambda: self.tracker.undo_decline(call.path))
+
+        def failed():
+            self.declining.pop(call.path, None)
+            self.tracker.undo_decline(call.path)
+        self.telephony.hang_up(call, on_error=failed)
+
+    # Declining with a message. Allowed while locked, like rejecting, with the set replies.
+
+    def can_decline_with_message(self, call):
+        return bool(call.ringing and self.messages.state == "ready" and can_reply(call.number)
+                    and (not self.locked or any(self.config["replies"])))
+
+    def _choose_reply(self, call):
+        self.call_window.present()
+        self.call_window.choose_reply(call)
+
+    def decline_with(self, call, text):
+        def decline(call):
+            if call.path not in self.declining and self.can_decline_with_message(call):
+                self.declining[call.path] = call.number, self.display_name(call), text
+                self.reject(call)
+        self._with_call(call.path, decline)
+
+    def decline_and_write(self, call):
+        """The message is written on the Messages page, without keeping the caller waiting."""
+        def decline(call):
+            self.reject(call)
+            self.window_present()
+            self.window.home.write(conversation_key(call.number), call.number)
+        if not self.locked:
+            self._with_call(call.path, decline)
+
+    def _send_replies(self, calls):
+        states = {c.path: c for c in calls}
+        for path, (number, name, text) in list(self.declining.items()):
+            call = states.get(path)
+            if call and call.ringing:
+                continue
+            del self.declining[path]
+            if call:
+                continue  # answered on the phone at the same moment
+
+            def failed(error, name=name):
+                note = Gio.Notification.new(f"Your message to {name} was not sent")
+                note.set_body(error)
+                self.send_notification("problem", note)
+            self.messages.send(number, text, failed,
+                               lambda name=name: self.tell(f"Message sent to {name}"))
 
     def _calls_changed(self, _telephony):
         calls = self.telephony.calls
         if calls and not self.audio_timer:
             self.audio_timer = GLib.timeout_add(1000, self._follow_audio)
             self._follow_audio()
+        if not calls:
+            self.players.resume()
+        elif self.config["pause-media"] and not all(map(self.silenced, calls)):
+            self.players.pause()
         events = self.tracker.update(calls)
+        self._send_replies(calls)
+        talking = {number_key(c.number) for c in calls if not c.ringing} - {""}
+        for key in talking:
+            self.withdraw_notification("remind" + key)
+        self.remove_reminders(talking)
         self._follow_recorded_call(events)
         for event, call in events:
             if event == "incoming":
@@ -467,8 +582,9 @@ class App(Adw.Application):
         if not calls:
             self.sound.set_muted(False)
         self.call_window.show_calls(calls)
-        if calls and (not self.call_window.is_visible()
-                      or any(e == "incoming" for e, _ in events)):
+        if not all(map(self.silenced, calls)) and (
+                not self.call_window.is_visible()
+                or any(e == "incoming" and not self.silenced(c) for e, c in events)):
             self.call_window.present()
         if events and not calls:
             GLib.timeout_add_seconds(3, lambda: self.sync_contacts() and False)
@@ -614,22 +730,29 @@ class App(Adw.Application):
     def _announce(self, call):
         note = Gio.Notification.new(self.display_name(call))
         note.set_body("Incoming call")
-        note.set_priority(Gio.NotificationPriority.URGENT)
+        silenced = self.silenced(call)
+        note.set_priority(Gio.NotificationPriority.LOW if silenced
+                          else Gio.NotificationPriority.URGENT)
         target = GLib.Variant("s", call.path)
         note.add_button_with_target("Answer", "app.answer", target)
         note.add_button_with_target("Reject", "app.reject", target)
+        if self.can_decline_with_message(call):
+            note.add_button_with_target("Message", "app.reply", target)
         self.send_notification("call" + call.path, note)
-        if self.config["ring"] and call.state == "incoming":
+        if self.config["ring"] and call.state == "incoming" and not silenced:
             self.sound.ring()
 
     def _missed(self, call):
         now = GLib.DateTime.new_now_local()
         note = Gio.Notification.new(f"Missed call from {self.display_name(call)}")
         note.set_body(now.format("%H:%M"))
-        note.set_priority(Gio.NotificationPriority.HIGH)
+        note.set_priority(Gio.NotificationPriority.HIGH if self._gets_through(call.number)
+                          else Gio.NotificationPriority.LOW)
         note.set_default_action("app.open")
         if call.number:
             note.add_button_with_target("Call back", "app.dial",
+                                        GLib.Variant("s", call.number))
+            note.add_button_with_target(f"Remind in {SOON} min", "app.remind",
                                         GLib.Variant("s", call.number))
         alert = f"missed{now.to_unix()}"
         self._save("missed-alerts", [*self.config["missed-alerts"][-19:], alert])
@@ -638,6 +761,52 @@ class App(Adw.Application):
         self.book.history.insert(0, HistoryEntry(
             call.name, call.number, "missed", now.format("%Y-%m-%dT%H:%M:%S")))
         self.window.show_book(self.book)
+
+    # Reminders to call back
+
+    def reminder(self, number):
+        return self.config["reminders"].get(number_key(number))
+
+    def set_reminder(self, number, name, at, missed=""):
+        self.withdraw_notification("remind" + number_key(number))
+        self._save("reminders", self.config["reminders"] | {number_key(number): {
+            "number": number, "name": name, "missed": missed,
+            "set": datetime.now().isoformat(timespec="seconds"),
+            "at": at.isoformat(timespec="seconds")}})
+        self.window.show_reminders()
+        self.tell(f"Reminder set: {time_text(at.isoformat(), datetime.now())}")
+
+    def remove_reminders(self, keys):
+        kept = {k: r for k, r in self.config["reminders"].items() if k not in keys}
+        if kept != self.config["reminders"]:
+            self._save("reminders", kept)
+            self.window.show_reminders()
+
+    def _remind_soon(self, number):
+        """From an alert."""
+        call = next((h for h in self.book.history if h.direction == "missed"
+                     and number_key(h.number) == number_key(number)), None)
+        if number_key(number):
+            self.set_reminder(number, self.book.name_for(number) or call and call.name or number,
+                              datetime.now() + timedelta(minutes=SOON), call.when if call else "")
+
+    def _check_reminders(self):
+        now = datetime.now()
+        if self.telephony.calls:
+            return GLib.SOURCE_CONTINUE  # after the call
+        for key in due(self.config["reminders"], now):
+            r = self.config["reminders"][key]
+            note = Gio.Notification.new(f"Call {r['name']} back")
+            if r["missed"]:
+                note.set_body(f"You missed their call: {time_text(r['missed'], now)}")
+            note.set_priority(Gio.NotificationPriority.HIGH)
+            note.set_default_action("app.open")
+            target = GLib.Variant("s", r["number"])
+            note.add_button_with_target("Call back", "app.dial", target)
+            note.add_button_with_target(f"Remind in {SOON} min", "app.remind", target)
+            self.remove_reminders([key])
+            self.send_notification("remind" + key, note)
+        return GLib.SOURCE_CONTINUE
 
     def clear_missed(self):
         """The calls were looked at: their alerts, which the dock counts, can go."""
@@ -651,6 +820,7 @@ class App(Adw.Application):
         old = (datetime.now() - timedelta(days=DAYS)).isoformat()
         kept = {k: when for k, when in self.config["returned"].items() if when > old}
         self._save("returned", kept | {number_key(entry.number): entry.when})
+        self.remove_reminders([number_key(entry.number)])
         self.window.home.update()
         self.window.show_missed()
 
@@ -683,6 +853,8 @@ class App(Adw.Application):
                 self.book.name_for(message.address) or message.name or message.address)
             note.set_body(message.text[:300] or "Picture message")
         note.set_default_action_and_target("app.show-message", GLib.Variant("s", key))
+        if not self._gets_through(message.address):
+            note.set_priority(Gio.NotificationPriority.LOW)
         self.send_notification("message" + key, note)
 
     def _show_message(self, key):
@@ -735,6 +907,8 @@ class App(Adw.Application):
             note.set_body(n.text)
         target = GLib.Variant("s", n.id)
         note.set_default_action_and_target("app.show-notification", target)
+        if self.quiet:
+            note.set_priority(Gio.NotificationPriority.LOW)
         if n.reply_id:
             note.add_button_with_target("Reply", "app.show-notification", target)
         if n.clearable:
@@ -887,6 +1061,8 @@ class App(Adw.Application):
         if self.recorded:
             items.append(("Stop recording", self.stop_recording))
         items.append(("Open PhoneDesk", self.window_present))
+        items.append(("Turn off Do not disturb", lambda: self.set_quiet("off")) if self.quiet
+                     else ("Do not disturb", lambda: self.set_quiet(FOREVER)))
         if self.passcode.is_set and not self.locked:
             items.append(("Lock now", self.lock))
         items += [None, ("Quit and stop call alerts", self._quit)]
@@ -924,6 +1100,7 @@ class App(Adw.Application):
             self.synced_at = datetime.now()
             self.book.set(contacts, self.book.history if history is None else history,
                           self.book.starred if starred is None else starred)
+            self.remove_reminders(settled(self.config["reminders"], self.book.history))
             self.window.show_book(self.book)
             self.call_window.show_calls(self.telephony.calls)
             if manual:

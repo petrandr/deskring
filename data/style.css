@@ -23,6 +23,8 @@
   background: color-mix(in srgb, currentColor 35%, transparent); }
 .dot.on { background: #2dbd78; }
 
+.quiet-on { color: var(--accent-color); }
+
 /* Lists */
 .people { background: transparent; }
 .people > row { border-radius: 12px; padding: 4px 10px; margin: 1px 12px; }
@@ -41,6 +43,8 @@ row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%,
   transition: opacity 120ms; }
 .star.on, row:hover .star, .star:focus-visible { opacity: 1; }
 .star.on { color: #d99a00; }
+.star.set { opacity: 1; }
+.star.set, .reminding { color: var(--accent-color); }
 .person { padding: 20px 10px 16px 10px; border-radius: 18px; transition: all 140ms; }
 .person:hover { background: color-mix(in srgb, var(--accent-bg-color) 12%, var(--card-bg-color)); }
 

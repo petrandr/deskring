@@ -44,6 +44,18 @@ Those changes stay on this computer: over Bluetooth, contacts can only be read.
 Click the phone's name at the bottom of the sidebar, or Menu > Connection, to see how the
 phone is connected and what was loaded from it.
 
+The alarm clock next to a missed call, on Home and Calls, reminds you to call back. The
+reminder goes away by itself once you have spoken; one that came due while PhoneDesk was not
+running is shown at its next start.
+
+The bell at the top left turns on Do not disturb, for a while or until you turn it off;
+Preferences can do so every day at set times. Nothing rings or pops up then, except for
+favorites. Calls, messages and notifications are still listed, and a silenced call can be
+answered from Ubuntu's notification list. The phone itself is not silenced.
+
+Music and videos playing on this computer pause when a call rings or is started, and continue
+after it. This works with players that Ubuntu's own media controls show, browsers included.
+
 ## Phone notifications
 
 Install KDE Connect on the phone and choose Connect phone in the Notifications tab.
@@ -62,6 +74,10 @@ Allow message access for the computer in the phone's Bluetooth settings. Picture
 are only listed, and chats of other apps are not included. Messages are kept in memory
 only; opening a conversation, or "Mark all as read", marks them as read on the phone too. Sending costs what the
 operator charges. Preferences > Text messages turns all of this off.
+
+While a call rings, "Decline with a message" rejects it and texts one of your quick replies,
+or opens the conversation to write your own. It also works while PhoneDesk is locked, with
+the quick replies only. Change them under Preferences > Quick replies.
 
 ## Recording calls
 
@@ -97,7 +113,8 @@ window is closed and when the screen locks; incoming calls can still be answered
 Contacts and call history stay in memory and are never written to disk, except the name and
 number kept with a call you record. Favorites come
 from the contacts starred on the phone; for a star changed in PhoneDesk, the last digits of
-the number are saved, without the name.
+the number are saved, without the name. The same goes for a missed call marked as needing no
+call back. A reminder to call back is saved with the name and number until it is due.
 
 The passcode keeps out someone at your unlocked computer. It cannot stop someone who
 can run programs or change files in your account, so lock the screen too. Forgot it?

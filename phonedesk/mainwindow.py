@@ -10,6 +10,8 @@ from .lockpage import LockPage
 from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
 from .radar import Radar
+from .quiet import MORNING
+from .reminders import reminder_menu, time_text
 from .recordingspage import RecordingsPage
 from .setup import SetupPage
 from .words import day_text
@@ -22,14 +24,16 @@ NARROW, MEDIUM = 620, 800
 
 class Item(GObject.Object):
     """A row: a person, or one or more calls with the same person."""
-    favorite = GObject.Property(type=bool, default=False)
+    # A favorite; for a missed call, that there is a reminder to call back.
+    marked = GObject.Property(type=bool, default=False)
 
     def __init__(self, title, subtitle, numbers, section, order, icon="", missed=False,
-                 trailing="", initials=True, count=1):
+                 trailing="", initials=True, count=1, when=""):
         super().__init__()
         self.name, self.subtitle, self.section = title, subtitle, section
         self.title = f"{title} ({count})" if count > 1 else title
         self.numbers = numbers  # [(number, kind)]
+        self.when = when  # of a call
         self.order, self.icon, self.missed = order, icon, missed
         self.trailing, self.initials = trailing, initials
         self.search = " ".join([title, *(n for n, _k in numbers)]).casefold()
@@ -57,7 +61,7 @@ def call_items(book, today=None):
             name or h.number or "Private number",
             " · ".join(filter(None, (label, h.number if name else ""))),
             [(h.number, "")] if h.number else [], section, order, icon, missed,
-            f"{when:%H:%M}" if when else "", bool(name), len(calls)))
+            f"{when:%H:%M}" if when else "", bool(name), len(calls), h.when))
     return items
 
 
@@ -86,6 +90,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.app = app
         self.focus_before = self.new_message = None  # from before the lock
         self.stack = Adw.ViewStack(vexpand=True)
+        self.quiet_menu, self.quiet_buttons, self.quiet_shown = Gio.Menu(), [], None
         self.notifications = NotificationsPage(app)
         self.messages = Adw.Bin()  # filled below: the page reports to this window
         self.home = HomePage(app, self)
@@ -121,6 +126,7 @@ class MainWindow(Adw.ApplicationWindow):
                                     (self.split, "show-sidebar", False),
                                     (self.switcher, "reveal", True),
                                     (self.narrow_menu, "visible", True),
+                                    (self.narrow_quiet, "visible", True),
                                     (self.setup.progress, "visible", False),
                                     (self.messages.split, "collapsed", True)):
             narrow.add_setter(target, name, value)
@@ -163,6 +169,36 @@ class MainWindow(Adw.ApplicationWindow):
         return Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                               tooltip_text="Menu", **options)
 
+    def _quiet_button(self, **options):
+        """Chooses for how long not to be disturbed."""
+        button = Gtk.MenuButton(menu_model=self.quiet_menu, **options)
+        self.quiet_buttons.append(button)
+        return button
+
+    def show_quiet(self, text):
+        if text == self.quiet_shown:
+            return
+        self.quiet_shown = text
+        self.quiet_menu.remove_all()
+        if text:
+            self.quiet_menu.append("Turn off", "app.quiet::off")
+        times = Gio.Menu()
+        for label, choice in (("For 30 minutes", "30"), ("For 1 hour", "60"),
+                              ("For 3 hours", "180"), (f"Until {MORNING}:00", "morning"),
+                              ("Until I turn it off", "on")):
+            times.append(label, f"app.quiet::{choice}")
+        self.quiet_menu.append_section(text or "Do not disturb", times)
+        more = Gio.Menu()
+        more.append("Daily schedule…", "app.preferences")
+        self.quiet_menu.append_section(None, more)
+        for button in self.quiet_buttons:
+            button.set_icon_name("notifications-disabled-symbolic" if text else
+                                 "preferences-system-notifications-symbolic")
+            button.set_tooltip_text(text or "Do not disturb is off")
+            button.set_css_classes(["quiet-on"] if text else [])
+        self.quiet_line.set_visible(bool(text))
+        self.quiet_label.set_label(text)
+
     def _sidebar(self):
         self.side_rows = {}
         self.side = Gtk.ListBox(css_classes=["navigation-sidebar"], vexpand=True)
@@ -198,6 +234,11 @@ class MainWindow(Adw.ApplicationWindow):
             line.append(label)
             lines.append(line)
             self.phone_states[key] = (dot, label)
+        self.quiet_line = Gtk.Box(spacing=6, visible=False, css_classes=["quiet-on"])
+        self.quiet_line.append(Gtk.Image(icon_name="notifications-disabled-symbolic", pixel_size=12))
+        self.quiet_label = Gtk.Label(xalign=0, wrap=True, css_classes=["caption"])
+        self.quiet_line.append(self.quiet_label)
+        lines.append(self.quiet_line)
         card = Gtk.Box(spacing=12)
         card.append(Gtk.Image(icon_name="phone-symbolic", pixel_size=24,
                               valign=Gtk.Align.START, margin_top=2))
@@ -215,6 +256,7 @@ class MainWindow(Adw.ApplicationWindow):
         view = Adw.ToolbarView(content=content)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title="PhoneDesk"))
         header.pack_end(self._menu_button(primary=True))
+        header.pack_start(self._quiet_button())
         view.add_top_bar(header)
         view.add_bottom_bar(Gtk.Button(
             child=card, action_name="app.connection", tooltip_text="Connection details",
@@ -226,6 +268,8 @@ class MainWindow(Adw.ApplicationWindow):
         header = Adw.HeaderBar(title_widget=self.page_title)
         self.narrow_menu = self._menu_button(visible=False)
         header.pack_end(self.narrow_menu)
+        self.narrow_quiet = self._quiet_button(visible=False)
+        header.pack_start(self.narrow_quiet)
         self.banner = Adw.Banner()
         self.banner.connect("button-clicked", lambda *_: self.app.banner_clicked())
         self.switcher = Adw.ViewSwitcherBar(stack=self.stack)
@@ -411,7 +455,7 @@ class MainWindow(Adw.ApplicationWindow):
                               css_classes=["flat", "circular", "row-call"])
         row.call.connect("clicked", lambda button: self.call_person(button, cell.get_item()))
         row.star = Gtk.Button(valign=Gtk.Align.CENTER, css_classes=["flat", "circular", "star"])
-        row.star.connect("clicked", lambda *_: self._toggle_favorite(cell.get_item()))
+        row.star.connect("clicked", lambda button: self._star_clicked(button, cell.get_item()))
         for child in (row.avatar, text, row.trailing, row.star, row.call):
             row.append(child)
         cell.set_child(row)
@@ -430,24 +474,33 @@ class MainWindow(Adw.ApplicationWindow):
         row.trailing.set_label(item.trailing)
         row.call.set_tooltip_text(f"Call {item.name}")
         row.call.set_sensitive(bool(item.numbers))
-        # Contacts have no time on the right; calls have no star.
-        row.star.set_visible(not item.icon)
+        # Contacts have a star, missed calls a reminder in its place.
+        row.star.set_visible(not item.icon or item.missed and bool(item.numbers))
 
         def show_star(*_):
-            on = item.favorite
+            on = item.marked
+            if item.missed:
+                reminder = on and self.app.reminder(item.numbers[0][0])
+                row.star.set_icon_name("alarm-symbolic")
+                row.star.set_css_classes(["flat", "circular", "star", *(["set"] if on else [])])
+                return row.star.set_tooltip_text(
+                    f"Reminder: {time_text(reminder['at'], datetime.now())}" if reminder
+                    else "Remind me to call back")
             row.star.set_icon_name("starred-symbolic" if on else "non-starred-symbolic")
             row.star.set_css_classes(["flat", "circular", "star", *(["on"] if on else [])])
             row.star.set_tooltip_text(
                 "Remove from favorites" if on else "Add to favorites")
-        row.watch = item, item.connect("notify::favorite", show_star)
+        row.watch = item, item.connect("notify::marked", show_star)
         show_star()
 
     def _row_unbind(self, _factory, cell):
         item, handler = cell.get_child().watch
         item.disconnect(handler)
 
-    def _toggle_favorite(self, item):
-        self.app.set_favorite([n for n, _k in item.numbers], not item.favorite)
+    def _star_clicked(self, button, item):
+        if item.missed:
+            return reminder_menu(self.app, button, item.numbers[0][0], item.name, item.when)
+        self.app.set_favorite([n for n, _k in item.numbers], not item.marked)
 
     # Favorites
 
@@ -497,13 +550,21 @@ class MainWindow(Adw.ApplicationWindow):
         card.add_overlay(star)
         return Gtk.FlowBoxChild(child=card, focusable=False)
 
+    def show_reminders(self):
+        for item in self.recents:
+            if item.missed and item.numbers:
+                on = bool(self.app.reminder(item.numbers[0][0]))
+                if on or item.marked:  # also when only its time has changed
+                    item.marked = on
+        self.home.update()
+
     def show_favorites(self):
         self.cards.remove_all()
         found = False
         for item in self.contacts:
             on = self.app.is_favorite([n for n, _k in item.numbers])
-            if on != item.favorite:
-                item.favorite = on
+            if on != item.marked:
+                item.marked = on
             if on:
                 found = True
                 self.cards.append(self._card(item))
@@ -643,6 +704,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.recents.splice(0, self.recents.get_n_items(), call_items(book))
         self.messages.update()  # it shows the contacts' names
         self.show_missed()
+        self.show_reminders()
         self.show_favorites()
 
     def show_status(self, text, button=""):

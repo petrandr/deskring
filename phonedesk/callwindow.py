@@ -97,6 +97,7 @@ class CallWindow(Adw.Window):
         self._shown = None  # each call and its name, to rebuild only on change
         self._timers = []
         self._keys_open = False
+        self.replies = None  # the button for declining with a message
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20,
                            margin_start=24, margin_end=24, vexpand=True)
         self.speaker = DevicePicker(app, "speaker", "audio-volume-high-symbolic")
@@ -164,7 +165,7 @@ class CallWindow(Adw.Window):
                                    f"Recording {minutes:02}:{seconds:02}" if on else "Record")
 
     def _draw(self):
-        self._timers = []
+        self._timers, self.replies = [], None
         while child := self.box.get_first_child():
             self.box.remove(child)
         for i, (call, name) in enumerate(self._shown):
@@ -196,7 +197,7 @@ class CallWindow(Adw.Window):
             box.append(pad)
         for row in self._controls(call):
             row.set_halign(Gtk.Align.CENTER)
-            row.set_margin_top(22)
+            row.set_margin_top(22 if row.get_css_name() == "box" else 8)
             box.append(row)
         return box
 
@@ -211,11 +212,15 @@ class CallWindow(Adw.Window):
                 "call-start-symbolic",
                 "Hold and answer" if call.state == "waiting" else "Answer",
                 lambda: app.telephony.answer(call), ("answer", "big")))
+            rows = [row]
+            if app.can_decline_with_message(call):
+                rows.append(self._replies(call))
             if call.state != "incoming":
-                return [row]
+                return rows
             silence = Gtk.Button(label="Silence ringing", css_classes=["flat", "soft"])
             silence.connect("clicked", lambda *_: app.sound.stop())
-            return [row, silence]
+            silence.set_margin_top(0)
+            return [*rows, silence]
         if call.state == "active":
             row.append(self._mute())
 
@@ -229,6 +234,40 @@ class CallWindow(Adw.Window):
         end = control("call-stop-symbolic", "Hang up", lambda: app.telephony.hang_up(call),
                       ("hang-up", "big"))
         return [row, end] if row.get_first_child() else [end]
+
+    def _replies(self, call):
+        options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=options, css_classes=["menu"])
+        options.append(Gtk.Label(label="Decline and send", xalign=0, margin_start=12,
+                                 margin_top=6, margin_bottom=6, css_classes=["heading"]))
+
+        def add(text, run):
+            button = Gtk.Button(css_classes=["flat"], child=Gtk.Label(
+                label=text, xalign=0, wrap=True, max_width_chars=34))
+
+            def clicked(_button):
+                popover.popdown()
+                run()
+            button.connect("clicked", clicked)
+            options.append(button)
+        for text in filter(None, self.app.config["replies"]):
+            add(text, lambda t=text: self.app.decline_with(call, t))
+        if not self.app.locked:
+            options.append(Gtk.Separator(margin_top=4, margin_bottom=4))
+            add("Write a message…", lambda: self.app.decline_and_write(call))
+        self.replies = Gtk.MenuButton(popover=popover, direction=Gtk.ArrowType.UP, child=(
+            Adw.ButtonContent(icon_name="mail-unread-symbolic", label="Decline with a message")),
+            css_classes=["device"])
+        self.replies.path = call.path
+        return self.replies
+
+    def choose_reply(self, call):
+        """Opens the list, once the window is there."""
+        def popup():
+            if self.replies and self.replies.path == call.path and self.replies.get_mapped():
+                self.replies.popup()
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add(150, popup)
 
     def _may_swap(self, call):
         # With a call waiting, the phone's swap command would answer that one.

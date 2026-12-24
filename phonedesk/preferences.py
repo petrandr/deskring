@@ -1,4 +1,4 @@
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, GLib, GObject, Gtk
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))
@@ -184,11 +184,33 @@ class Preferences(Adw.PreferencesDialog):
                  app.autostart, app.set_autostart),
                 ("Ring on this computer", "", app.config["ring"],
                  lambda on: app.set_option("ring", on)),
+                ("Pause music during calls", "Videos too. They continue after the call",
+                 app.config["pause-media"], lambda on: app.set_option("pause-media", on)),
                 ("Echo cancellation", "Keeps the other person from hearing themselves",
                  app.config["echo-cancel"], lambda on: app.set_option("echo-cancel", on)),
                 ("Keypad sounds", "", app.config["key-sounds"],
                  lambda on: app.set_option("key-sounds", on))):
             general.add(self._switch(title, subtitle, value, changed))
+
+        quiet = Adw.PreferencesGroup(
+            title="Do not disturb", description="No ringing, windows or banners from PhoneDesk. "
+            "Calls and messages are still listed. The phone itself is not silenced.")
+        page.add(quiet)
+        daily = self._switch("Every day", "", app.config["quiet-daily"],
+                             lambda on: app.set_option("quiet-daily", on))
+        quiet.add(daily)
+        times = [f"{m // 60:02}:{m % 60:02}" for m in range(0, 24 * 60, 30)]
+        for title, key in (("From", "quiet-from"), ("To", "quiet-to")):
+            row = Adw.ComboRow(title=title, model=Gtk.StringList.new(times))
+            if app.config[key] in times:
+                row.set_selected(times.index(app.config[key]))
+            row.connect("notify::selected", lambda r, _p, k=key: app.set_option(
+                k, times[r.get_selected()]))
+            daily.bind_property("active", row, "sensitive", GObject.BindingFlags.SYNC_CREATE)
+            quiet.add(row)
+        quiet.add(self._switch(
+            "Favorites get through", "Their calls ring and their messages show as usual",
+            app.config["quiet-favorites"], lambda on: app.set_option("quiet-favorites", on)))
 
         bluetooth = Adw.PreferencesGroup(title="Bluetooth")
         page.add(bluetooth)
@@ -225,6 +247,15 @@ class Preferences(Adw.PreferencesDialog):
         handler = app.link.connect("changed", lambda *_: self._show_phone())
         self.connect("closed", lambda *_: app.link.disconnect(handler))
         self._show_phone()
+
+        replies = Adw.PreferencesGroup(
+            title="Quick replies", description="Offered when you decline a call with a message. "
+            "Your operator may charge for each one.")
+        page.add(replies)
+        for i, text in enumerate(app.config["replies"]):
+            row = Adw.EntryRow(title=f"Reply {i + 1}", text=text, show_apply_button=True)
+            row.connect("apply", self._set_reply, i)
+            replies.add(row)
 
         recording = Adw.PreferencesGroup(title="Call recording")
         page.add(recording)
@@ -270,6 +301,11 @@ class Preferences(Adw.PreferencesDialog):
         row = Adw.SwitchRow(title=title, subtitle=subtitle, active=value)
         row.connect("notify::active", lambda r, _p: changed(r.get_active()))
         return row
+
+    def _set_reply(self, row, i):
+        replies = list(self.app.config["replies"])
+        replies[i] = row.get_text().strip()[:300]
+        self.app.set_option("replies", replies)
 
     def _set_recording(self, on):
         if not on or self.app.config["recording"]:
