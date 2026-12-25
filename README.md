@@ -4,7 +4,7 @@
 Answer from there and leave the phone where it is.</p>
 <p align="center"><sub>For Linux today. Windows is being looked into.</sub></p>
 <p align="center">
-  <a href="https://petrandr.github.io/deskring/">Website</a> ·
+  <a href="https://deskring.app/">Website</a> ·
   <a href="https://github.com/petrandr/deskring/releases/latest">Download</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="CHANGELOG.md">What's new</a> ·

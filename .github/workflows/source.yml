@@ -58,34 +58,26 @@ jobs:
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
           rm -rf "${GNUPGHOME:?}"
           echo "ready=yes" >> "$GITHUB_OUTPUT"
-      # Project Pages owns /deskring/, including both the website and package feeds.
-      - name: Fetch the public website
-        if: steps.build.outputs.ready
-        uses: actions/checkout@v7
-        with:
-          repository: petrandr/petrandr.github.io
-          ref: main
-          sparse-checkout: deskring
-          path: landing
-          persist-credentials: false
-      - name: Add the website and check the combined Pages directory
+      # The website is at deskring.app, from petrandr/deskring-website. Only the package source is
+      # here, where installed systems look for updates, so this address must not move.
+      - name: Send visitors to the website and check the package source
         if: steps.build.outputs.ready
         shell: bash
         run: |
           set -euo pipefail
-          # Never overlay apt/, rpm/ or the signing key with website files.
-          cd landing/deskring
-          for file in index.html site.css site.js icon.svg alpine.webp demo.mp4 *.png *.woff OFL.txt; do
-            test -f "$file" && test ! -L "$file" || exit 1
-            install -m 0644 -- "$file" "../../site/$file"
-          done
-          cd ../../site
-          # A browser may have the previous script cached when it gets new HTML.
-          # Keep site.js for older pages and use a content-specific name for new ones.
-          script="site.$(sha256sum site.js | cut -c1-16).js"
-          cp site.js "$script"
-          sed -i "s|src=\"site\.js\"|src=\"$script\"|g" index.html
-          for file in index.html home-light.png incoming.png demo.mp4 deskring.asc \
+          cd site
+          cat > index.html <<'END'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Deskring</title>
+          <link rel="canonical" href="https://deskring.app/">
+          <meta http-equiv="refresh" content="0; url=https://deskring.app/">
+          <script>location.replace('https://deskring.app/' + location.hash)</script>
+          <p>Deskring is at <a href="https://deskring.app/">deskring.app</a>.</p>
+          </html>
+          END
+          for file in index.html deskring.asc \
               apt/deskring{,-ubuntu24.04}.sources apt/dists/{stable,ubuntu24.04}/InRelease \
               rpm/deskring.repo rpm/repodata/repomd.xml{,.asc}; do
             test -s "$file"
