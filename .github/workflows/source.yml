@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           # Never overlay apt/, rpm/ or the signing key with website files.
           cd landing/deskring
-          for file in index.html site.css site.js icon.svg alpine.webp *.png *.woff OFL.txt; do
+          for file in index.html site.css site.js icon.svg alpine.webp demo.mp4 *.png *.woff OFL.txt; do
             test -f "$file" && test ! -L "$file" || exit 1
             install -m 0644 -- "$file" "../../site/$file"
           done
@@ -85,7 +85,7 @@ jobs:
           script="site.$(sha256sum site.js | cut -c1-16).js"
           cp site.js "$script"
           sed -i "s|src=\"site\.js\"|src=\"$script\"|g" index.html
-          for file in index.html home-light.png incoming.png deskring.asc \
+          for file in index.html home-light.png incoming.png demo.mp4 deskring.asc \
               apt/deskring{,-ubuntu24.04}.sources apt/dists/{stable,ubuntu24.04}/InRelease \
               rpm/deskring.repo rpm/repodata/repomd.xml{,.asc}; do
             test -s "$file"
