@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import sys
@@ -16,7 +17,8 @@ from fake_bluez import BUDS, PHONE, FakeBluez  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
 from deskring.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
 from deskring.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
-                                HistoryEntry, contacts_from, history_from)
+                                HistoryEntry, contacts_from, history_from, number_key,
+                                same_number)
 from deskring import pipewire  # noqa: E402
 from deskring.passcode import Passcode  # noqa: E402
 from deskring.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
@@ -108,6 +110,31 @@ class ContactsTest(unittest.TestCase):
         self.assertEqual(clean_number("+357 (99) 12-34 56"), "+35799123456")
         self.assertEqual(clean_number("99+1"), "991")
         self.assertEqual(clean_number("hello"), "")
+        for extension in (";ext=42", " ext. 42", " x42", "x 42"):
+            self.assertEqual(clean_number("+1-201-555-0123" + extension), "+12015550123")
+
+    def test_one_number_written_differently(self):
+        for forms in (("+357 99 123456", "0035799123456", "35799123456", "99123456"),
+                      ("+1 212 555 0123", "1 (212) 555-0123", "2125550123", "12125550123"),
+                      ("+44 7700 900123", "+44 (0)7700 900123", "07700 900123", "447700900123"),
+                      ("+49 1512 3456789", "01512 3456789"), ("+39 06 12345678", "0612345678"),
+                      ("+7 912 345-67-89", "8 912 345-67-89"), ("+33 6 12 34 56 78", "0612345678",
+                                                               "33612345678"),
+                      ("+55 35 91234-5678", "35912345678", "035 91234-5678"),
+                      ("+86 139 1234 5678", "13912345678"), ("112", "112"),
+                      ("22000111", "22000111,5")):
+            self.assertEqual(len({number_key(n) for n in forms}), 1, forms)
+            self.assertTrue(all(same_number(forms[0], n) for n in forms), forms)
+
+    def test_different_numbers_with_the_same_end(self):
+        self.assertEqual(len({number_key(n) for n in (
+            "+1 212 555 0123", "+1 312 555 0123", "4125550123", "555 0123")}), 4)
+        self.assertNotEqual(number_key("5112"), number_key("112"))
+        self.assertFalse(same_number("+357 99123456", "+965 99123456"))
+        book = ContactBook()
+        book.set([Contact("Anna", "+1 212 555 0123"), Contact("Eva", "+357 99123456")], [])
+        self.assertEqual([book.name_for(n) for n in (
+            "+13125550123", "2125550123", "+96599123456", "99123456")], ["", "Anna", "", "Eva"])
 
 
 class ToneTest(unittest.TestCase):
@@ -198,6 +225,35 @@ class PasscodeTest(unittest.TestCase):
         self.assertTrue(code.check("2468"))
         self.assertFalse(code.check("0000"))
         self.assertEqual(code.wait(), 0)
+
+    def test_a_restart_begins_the_wait_again(self):
+        self.code.set("2468")
+        for _ in range(5):
+            self.code.check("0000")
+        self.now = 10  # seconds since the computer started
+        code = Passcode(self.path, lambda: self.now, "another start")
+        self.assertEqual(code.wait(), 20)
+        self.now = 30
+        self.assertTrue(code.check("2468"))
+
+    def test_a_file_from_an_earlier_version(self):
+        self.code.set("2468")
+        with open(self.path) as f:
+            data = json.load(f)
+        del data["wait"], data["boot"]
+        with open(self.path, "w") as f:
+            json.dump(data | {"until": 1.8e9, "failures": 5}, f)
+        self.assertTrue(self.load().check("2468"))
+
+    def test_full_disk(self):
+        self.code.set("2468")
+        self.code.check("0000")
+        with mock.patch("deskring.passcode.json.dump", side_effect=OSError):
+            self.assertTrue(self.code.check("2468"))
+            with self.assertRaises(OSError):
+                self.code.set("1357")
+        self.assertTrue(self.code.check("2468"))
+        self.assertTrue(self.load().check("2468"))
 
     def test_damaged_file_stays_locked(self):
         self.code.set("2468")
@@ -464,6 +520,21 @@ class TelephonyTest(unittest.TestCase):
         self.t.dial("000")
         self.until(lambda: self.errors)
         self.assertEqual(self.errors, ["Call refused"])
+
+    def test_a_service_that_does_not_answer(self):
+        self.phone.add("1111", "incoming")
+        self.states("incoming")
+        with mock.patch("deskring.telephony.TIMEOUT", 100), mock.patch(
+                "deskring.telephony.AGAIN", 50):
+            self.phone.silent = 2
+            seen = []
+            self.t.connect("changed", lambda t: seen.append(len(t.calls)))
+            self.t.refresh()
+            self.until(lambda: seen)
+            self.assertEqual((seen[0], self.phone.silent), (1, 0))
+            self.phone.silent = 99
+            self.t.refresh()
+            self.until(lambda: not self.t.calls)  # but not for ever
 
     def test_waiting_call_holds_the_first(self):
         self.phone.add("1111", "active")

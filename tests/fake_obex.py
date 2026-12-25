@@ -30,7 +30,7 @@ class FakeObex:
     def __init__(self, bus):
         self.bus, self.log, self.pushed = bus, [], []
         self.messages = {}  # path -> [folder, address, name, text, time, read, type]
-        self.refuse = self.broken = False
+        self.refuse = self.broken = self.deaf = False
         self.session = False
         self.interfaces = {i.name.rpartition(".")[2]: i
                            for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
@@ -77,6 +77,8 @@ class FakeObex:
             self.session = False
         elif not self.session:
             return fail("NotFound")
+        elif method == "ListMessages" and self.deaf:
+            return fail()
         elif method == "ListMessages":
             found = sorted((p for p, m in self.messages.items() if m[0] == args[0]),
                            key=lambda p: self.messages[p][4], reverse=True)

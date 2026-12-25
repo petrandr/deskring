@@ -1,3 +1,4 @@
+from collections import deque
 from datetime import datetime, timedelta
 import json
 import os
@@ -18,7 +19,8 @@ from .callwindow import CallWindow  # noqa: E402
 from .compat import icon_theme, load_style  # noqa: E402
 from .connect import ConnectPanel, PanelDialog  # noqa: E402
 from .connection import ConnectionDialog  # noqa: E402
-from .contacts import ContactBook, HistoryEntry, clean_number, number_key, sync  # noqa: E402
+from .contacts import (ContactBook, HistoryEntry, clean_number, digits,  # noqa: E402
+                       number_key, sync)
 from .homepage import DAYS  # noqa: E402
 from .link import PhoneLink  # noqa: E402
 from .mainwindow import MainWindow  # noqa: E402
@@ -50,11 +52,12 @@ SOURCE = "https://github.com/petrandr/deskring"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
+PHONE_SECONDS = 5  # for the phone's own notification of a message to come
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
 DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
             "own-sounds": {},  # the names of the user's own files
             "auto-connect": True, "speaker": "", "microphone": "",
-            "lock-after": 5, "show-text": True,
+            "lock-after": 5, "show-text": False,
             "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
             "media-sound": False, "messages": True,
             "recording": False, "pause-media": True,
@@ -74,6 +77,10 @@ DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # se
 SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
 # Calls are announced by Deskring itself while the phone's calls come here.
 CALL_APPS = ("com.android.incallui", "com.android.server.telecom", "com.google.android.dialer")
+
+
+def _escaped(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _no_text_cursor(widget):
@@ -107,7 +114,9 @@ class App(Adw.Application):
                 saved = json.load(f)
             # Used before there was a setup to go through.
             self.config.update({"setup": True} | saved)
-        except (OSError, ValueError, TypeError):
+            self.config["reminders"] = {  # earlier versions had shorter keys
+                number_key(r["number"]): r for r in self.config["reminders"].values()}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
         self.passcode = Passcode(
             os.path.join(GLib.get_user_config_dir(), FOLDER, "passcode.json"))
@@ -125,6 +134,9 @@ class App(Adw.Application):
         self.connecting = ""  # the phone the user asked to connect to
         self.syncing = False
         self.declining = {}  # call path -> (number, name, text) to send once it has ended
+        self.phone_texts = deque(maxlen=50)  # (when, text) of the phone's notifications
+        self.markup = None  # whether the desktop reads notifications as markup
+        self.save_failed = False
         self.quiet = ""  # until when not to disturb
         self.synced_at = None
         self.starting = True  # until the first attempt to reach the phone is over
@@ -229,7 +241,8 @@ class App(Adw.Application):
         args = command_line.get_arguments()[1:]
         if "--background" not in args:
             for arg in args:
-                number = clean_number(GLib.uri_unescape_string(arg.removeprefix("tel:")) or "")
+                number = clean_number(GLib.uri_unescape_string(
+                    arg.removeprefix("tel:").partition("?")[0]) or "")
                 if number:  # a link only fills the keypad: the user presses Call
                     self.show_number(number)
             self.window_present()
@@ -390,11 +403,28 @@ class App(Adw.Application):
         self.window.show_home()
 
     def _save(self, key, value):
+        """What is saved is only replaced once the new one is complete. If it cannot be, as
+        on a full disk, whatever called this goes on: it may be a call."""
         self.config[key] = value
-        os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-        with open(self.config_path, "w") as f:
-            os.fchmod(f.fileno(), 0o600)
-            json.dump(self.config, f)
+        path = os.path.realpath(self.config_path)
+        new = path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(self.config, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(new, path)
+            self.save_failed = False
+        except OSError as error:
+            print("Settings not saved:", error, file=sys.stderr)
+            try:
+                os.unlink(new)
+            except OSError:
+                pass
+            if not self.save_failed:  # once, not at every call
+                self.save_failed = True
+                self.tell("Your settings could not be saved. Is the disk full?")
 
     @property
     def autostart(self):
@@ -499,8 +529,27 @@ class App(Adw.Application):
             self.window.toast(text)
         else:
             note = Gio.Notification.new(NAME)
-            note.set_body(text)
+            note.set_body(self.plain(text))
             self.send_notification("problem", note)
+
+    def plain(self, text):
+        """For the body of a notification. Outside GNOME, GLib hands it to the desktop as it
+        is, and many read it as markup: a message could show a link that hides its address."""
+        if self.markup is None:
+            def ask(name, path, interface, method, args=None):
+                return self.get_dbus_connection().call_sync(
+                    name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 1000,
+                    None).unpack()[0]
+            bus = "org.freedesktop.DBus"
+            try:
+                self.markup = not ask(bus, "/org/freedesktop/DBus", bus, "NameHasOwner",
+                                      GLib.Variant("(s)", ("org.gtk.Notifications",))) and (
+                    "body-markup" in ask("org.freedesktop.Notifications",
+                                         "/org/freedesktop/Notifications",
+                                         "org.freedesktop.Notifications", "GetCapabilities"))
+            except (GLib.Error, AttributeError):
+                return _escaped(text)  # not known yet
+        return _escaped(text) if self.markup else text
 
     # Favorites: the phone's, unless changed here
 
@@ -516,6 +565,17 @@ class App(Adw.Application):
             kept.update(dict.fromkeys(keys, on))
         self._save("favorites", kept)
         self.window.show_favorites()
+
+    def _renew_favorites(self):
+        """Earlier versions kept them under the last 8 digits. Left alone if that fits several
+        numbers: it is not known which one was meant."""
+        keys = {number_key(c.number): digits(c.number)[-8:] for c in self.book.contacts}
+        kept = {}
+        for old, on in self.config["favorites"].items():
+            now = [k for k, last in keys.items() if last == old] if old not in keys else []
+            kept[now[0] if len(now) == 1 else old] = on
+        if kept != self.config["favorites"]:
+            self._save("favorites", kept)
 
     # Do not disturb: no ringing, windows or banners. Everything is still listed.
 
@@ -642,7 +702,7 @@ class App(Adw.Application):
 
             def failed(error, name=name):
                 note = Gio.Notification.new(f"Your message to {name} was not sent")
-                note.set_body(error)
+                note.set_body(self.plain(error))
                 self.send_notification("problem", note)
             self.messages.send(number, text, failed,
                                lambda name=name: self.tell(f"Message sent to {name}"))
@@ -656,6 +716,9 @@ class App(Adw.Application):
             self.players.resume()
         elif self.config["pause-media"] and not all(map(self.silenced, calls)):
             self.players.pause()
+        # A waiting call is announced silently: the user is talking.
+        if not any(c.state == "incoming" for c in calls):
+            self.sound.stop()
         events = self.tracker.update(calls)
         talks = self.talks.ended(calls, GLib.get_monotonic_time() / 1e6)
         if talks and not self.config["support"].get("done"):
@@ -677,9 +740,6 @@ class App(Adw.Application):
             if not call.ringing:
                 self.withdraw_notification("call" + call.path)
 
-        # A waiting call is announced silently: the user is talking.
-        if not any(c.state == "incoming" for c in calls):
-            self.sound.stop()
         if not calls:
             self.sound.set_muted(False)
         self.call_window.show_calls(calls)
@@ -798,7 +858,7 @@ class App(Adw.Application):
             return
         self.asked_about = used
         note = Gio.Notification.new("Did the call sound clear?")
-        note.set_body(f"You heard it in {used.name}")
+        note.set_body(self.plain(f"You heard it in {used.name}"))
         note.set_default_action("app.open")
         if self.quiet:
             note.set_priority(Gio.NotificationPriority.LOW)
@@ -1024,14 +1084,31 @@ class App(Adw.Application):
         # Not into a call: the other person would hear it too.
         if self._gets_through(message.address) and not self.telephony.calls:
             self.sound.play(sounds.path("message-sound", self.config["message-sound"]))
-        if self.link.connected:
-            return  # the phone's own notification of it comes that way
+        if not self.link.connected:
+            return self._show_arrived(message)
+
+        def look():  # the phone may not send its own notification of it that way
+            if key in page.fresh and not self._phone_showed(message):
+                self._show_arrived(message)
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add_seconds(PHONE_SECONDS, look)
+
+    def _phone_showed(self, message):
+        """Whether a notification with this message came from the phone in the last minutes."""
+        names = {self.book.name_for(message.address), message.name, message.address} - {""}
+        text = " ".join(message.text.split())[:40]
+        return any(time.monotonic() - when < 600 and (
+            text in shown if text else any(n in shown for n in names))
+            for when, shown in self.phone_texts)
+
+    def _show_arrived(self, message):
+        key = conversation_key(message.address)
         if self.locked and not self.config["show-text"]:
             note = Gio.Notification.new("New message")
         else:
             note = Gio.Notification.new(
                 self.book.name_for(message.address) or message.name or message.address)
-            note.set_body(message.text[:300] or "Picture message")
+            note.set_body(self.plain(message.text[:300] or "Picture message"))
         note.set_default_action_and_target("app.show-message", GLib.Variant("s", key))
         if not self._gets_through(message.address):
             note.set_priority(Gio.NotificationPriority.LOW)
@@ -1079,12 +1156,13 @@ class App(Adw.Application):
         self.window.show_badge()
         if n.silent:
             return
+        self.phone_texts.append((time.monotonic(), " ".join(f"{n.title} {n.text}".split())))
         if self.locked and not self.config["show-text"]:
             note = Gio.Notification.new(n.app)
             note.set_body("New notification")
         else:
             note = Gio.Notification.new(f"{n.app}: {n.title}" if n.title else n.app)
-            note.set_body(n.text)
+            note.set_body(self.plain(n.text))
         target = GLib.Variant("s", n.id)
         note.set_default_action_and_target("app.show-notification", target)
         if self.quiet:
@@ -1318,6 +1396,7 @@ class App(Adw.Application):
             self.synced_at = datetime.now()
             self.book.set(contacts, self.book.history if history is None else history,
                           self.book.starred if starred is None else starred)
+            self._renew_favorites()
             self.remove_reminders(settled(self.config["reminders"], self.book.history))
             self.window.show_book(self.book)
             self.call_window.show_calls(self.telephony.calls)

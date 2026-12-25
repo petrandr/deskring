@@ -33,13 +33,54 @@ def digits(number):
     return re.sub(r"\D", "", number)
 
 
+# Country codes of one and two digits. All others have three, and begin with THREE.
+ONE = ("1", "7")
+TWO = ("20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 "
+       "63 64 65 66 81 82 84 86 90 91 92 93 94 95 98").split()
+THREE = "21 22 23 24 25 26 29 35 37 38 42 50 59 67 68 69 80 85 87 88 96 97 99".split()
+
+
+def _country(number):
+    return next((number[:n] for n, codes in ((1, ONE), (2, TWO)) if number[:n] in codes),
+                number[:3] if number[:2] in THREE else "")
+
+
+def _parts(number):
+    """(country code or "", the number within the country), as digits."""
+    number = re.split("[,;]", number)[0]  # what follows is dialled after the answer
+    found = digits(number)
+    if len(found) < 7:
+        return "", found
+    abroad = (found if number.strip().startswith("+") else
+              found[2:] if found.startswith("00") else "")
+    # Text messages often come without the +. No country has numbers this long of its own,
+    # except for 11 digits: Brazil's have a 9 in third place, and China's begin with 1.
+    if not abroad and found[0] != "0" and (
+            len(found) >= 12 or len(found) == 11 and found[0] != "1" and found[2] != "9"):
+        abroad = found
+    country = _country(abroad)
+    own = (abroad or found)[len(country):].lstrip("0")  # the 0 is only dialled at home
+    # North America dials its own code at home too, and Russia an 8
+    if re.fullmatch(r"1[2-9]\d\d[2-9]\d{6}|89\d{9}", own):
+        own = own[1:]
+    return country, own or found
+
+
 def number_key(number):
     """The same for one number however it is written: +357 99 123456 or 99123456."""
-    return digits(number)[-8:]
+    return _parts(number)[1]
+
+
+def same_number(a, b):
+    """Stricter than equal keys: two countries can have the same number."""
+    (country_a, own_a), (country_b, own_b) = _parts(a), _parts(b)
+    return own_a == own_b and (not country_a or not country_b or country_a == country_b)
 
 
 def clean_number(text):
-    """What can be dialled out of what was typed or pasted; "" if nothing can."""
+    """What can be dialled out of what was typed or pasted; "" if nothing can. Without an
+    extension, which would become a part of the number."""
+    text = re.split(r"(?i);|\bext|x(?=[\s.]*\d)", text)[0]
     text = re.sub(r"[^\d+*#,]", "", text)
     text = text[:1] + text[1:].replace("+", "")
     return text if digits(text) else ""
@@ -123,14 +164,15 @@ class ContactBook:
         return any(number_key(n) in self._starred for n in numbers)
 
     def name_for(self, number):
-        """Matches 99123456 to +357 99 123456; short numbers must match exactly."""
+        """Matches 99123456 to +357 99 123456, but not to another country's 99123456."""
         wanted = digits(number)
         if not wanted:
             return ""
 
         def common(contact):
             return len(os.path.commonprefix([digits(contact.number)[::-1], wanted[::-1]]))
-        matches = self._index.get(number_key(wanted), [])
+        matches = [c for c in self._index.get(number_key(number), [])
+                   if same_number(c.number, number)]
         return max(matches, key=common).name if matches else ""
 
 

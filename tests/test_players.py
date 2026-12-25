@@ -101,6 +101,14 @@ class PlayersTest(unittest.TestCase):
         self.spin()
         self.assertEqual((self.music.status, self.players.paused), ("Playing", []))
 
+    def test_quitting_right_after_a_call(self):
+        self.players.pause()
+        self.spin()
+        self.players.resume()
+        self.players.resume(at_once=True)
+        self.spin(0.08)  # before it would have continued by itself
+        self.assertEqual(self.music.log, ["Pause", "Play"])
+
     def test_quitting_during_a_call(self):
         self.players.pause()
         self.spin()

@@ -22,6 +22,7 @@ FIRST, LATER = 200, 25        # messages of each folder to ask for
 CUT = 250                     # bytes: a listed text this long may be only the beginning
 POLL_SECONDS = 60             # until the phone has reported a message by itself...
 QUIET_POLL_SECONDS = 300      # ...and then
+MOST_POLL_SECONDS = 900       # while it does not answer
 READ_AT_ONCE = 30
 
 
@@ -222,6 +223,7 @@ class Messages(GObject.Object):
         self._reports = False
         self._refreshing = False
         self._last = 0
+        self._failures = 0  # refreshes in a row that the phone did not answer
         if bus:
             self._phone, self._jobs = Phone(bus), queue.SimpleQueue()
             bus.signal_subscribe(OBEX, "org.freedesktop.DBus.ObjectManager", "InterfacesAdded",
@@ -267,7 +269,7 @@ class Messages(GObject.Object):
             self.found = {}
         self._round += 1
         self.address, self._refreshing, self._reports = address, False, False
-        self._asked = set()
+        self._asked, self._failures = set(), 0
         self._set_state("loading")
         self._ask(lambda phone: phone.open(address))
 
@@ -309,16 +311,21 @@ class Messages(GObject.Object):
     def refresh(self):
         if self.state != "ready" or self._refreshing:
             return
-        self._refreshing, address = True, self.address
+        self._refreshing, address, stuck = True, self.address, self._failures > 1
 
         def both(phone):
-            phone.ensure(address)
+            if stuck:
+                phone.open(address)
+            else:
+                phone.ensure(address)
             return phone.listing("inbox", LATER), phone.listing("sent", LATER)
 
         def done(value, error):
             self._refreshing, self._last = False, time.monotonic()
-            if error:
-                return self._set_state("failed")
+            if error:  # it did share them before, so it is asked again, less and less often
+                self._failures += 1
+                return
+            self._failures = 0
             known = set(self.found)
             self._merge("inbox", value[0])
             self._merge("sent", value[1])
@@ -330,7 +337,8 @@ class Messages(GObject.Object):
 
     def _merge(self, folder, messages):
         mine, listed = folder == "sent", {m.id: m for m in messages}
-        since = min((m.when for m in messages), default="")
+        # The list goes back to here. One without a time does not tell how far.
+        since = min((m.when for m in messages if m.when), default="9999" if messages else "")
         kept = {}
         for i, m in self.found.items():
             if m.state:
@@ -352,6 +360,7 @@ class Messages(GObject.Object):
 
     def _poll(self):
         wait = QUIET_POLL_SECONDS if self._reports else POLL_SECONDS
+        wait = min(wait * 2 ** min(self._failures, 5), MOST_POLL_SECONDS)
         if time.monotonic() - self._last >= wait - 5 and not self._busy():
             self.refresh()
         return GLib.SOURCE_CONTINUE

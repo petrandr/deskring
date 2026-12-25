@@ -23,7 +23,7 @@ VERSION = 8
 IDENTITY, PAIR = "kdeconnect.identity", "kdeconnect.pair"
 NOTIFICATION = "kdeconnect.notification"
 MAX_UNPAIRED, MAX_PAIRED = 64 * 1024, 4 * 1024 * 1024  # longest line accepted
-MAX_STRANGERS = 10
+MAX_STRANGERS = 10  # connections that are not the paired phone's
 CLOCK_DIFFERENCE = 1800
 
 
@@ -485,11 +485,17 @@ class PhoneLink(GObject.Object):
         return GLib.SOURCE_CONTINUE
 
     def _incoming(self, _service, connection, _source):
-        if len(self.peers) < MAX_STRANGERS + 1:
-            try:
-                self.peers.append(Peer(self, connection))
-            except GLib.Error:
-                pass
+        try:
+            peer = Peer(self, connection)
+        except GLib.Error:
+            return True
+        self.peers.append(peer)
+        # Who fills it up makes room: the oldest one of the address that has the most.
+        strangers = [p for p in self.peers if p is not peer and p is not self.connected
+                     and not (self.pairing and self.pairing[0] is p)]
+        if len(strangers) >= MAX_STRANGERS:
+            addresses = [p.address for p in strangers]
+            max(strangers, key=lambda p: addresses.count(p.address)).close()
         return True
 
     # What connections report

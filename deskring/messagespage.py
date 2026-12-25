@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 from gi.repository import Adw, GLib, Gtk
 
-from .contacts import clean_number, digits
+from .contacts import clean_number, digits, same_number
 from .messages import can_reply, conversation_key
 from .radar import Radar
 from .words import day_text
@@ -312,7 +312,10 @@ class MessagesPage(Adw.Bin):
     def show(self, key, address=""):
         conversation = next((c for c in self.conversations if c.key == key), None)
         self.key = key
-        self.address = conversation.address if conversation else address
+        # The number that was chosen, if there is one: what is written goes to it.
+        self.address = address if address and not (
+            conversation and same_number(address, conversation.address)
+        ) else conversation.address if conversation else address
         self._drawn, self._at_end = None, True
         self.entry.set_text(self.drafts.get(key, ""))
         self.entry.set_position(-1)
@@ -352,7 +355,8 @@ class MessagesPage(Adw.Bin):
             self._drawn = None
             return
         conversation = next((c for c in self.conversations if c.key == self.key), None)
-        name = (self.name_for(conversation) if conversation
+        name = (self.name_for(conversation)
+                if conversation and same_number(self.address, conversation.address)
                 else self.app.book.name_for(self.address) or self.address)
         self.name.set_label(name)
         self.number.set_label(self.address)

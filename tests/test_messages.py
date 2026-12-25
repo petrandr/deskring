@@ -168,6 +168,33 @@ class MessagesTest(unittest.TestCase):
         self.messages.close(forget=True)
         self.assertEqual(self.messages.conversations, [])
 
+    def test_a_phone_that_does_not_answer_for_a_while(self):
+        self.open()
+        self.obex.deaf = True
+        for failures in (1, 2, 3):
+            self.messages.refresh()
+            self.until(lambda: not self.messages._refreshing)
+            self.assertEqual((self.messages.state, self.messages._failures), ("ready", failures))
+        self.obex.deaf = False
+        self.obex.add("inbox", "99123456", "News", "20261224T100000", read=False)
+        self.messages._last = time.monotonic() - 400
+        self.messages._poll()  # not yet
+        self.assertFalse(self.messages._refreshing)
+        self.messages._last = time.monotonic() - 500
+        self.messages._poll()
+        self.until(lambda: self.arrived)
+        self.assertEqual((self.arrived, self.messages._failures), (["News"], 0))
+
+    def test_a_message_without_a_time_hides_no_others(self):
+        self.open()
+        before = set(self.messages.found)
+        with mock.patch("deskring.messages.LATER", 2):
+            self.obex.add("inbox", "99123456", "Odd", "", read=False)
+            self.obex.messages[list(self.obex.messages)[-1]][4] = "9"  # listed first
+            self.messages.refresh()
+            self.until(lambda: self.arrived)
+        self.assertEqual(before - set(self.messages.found), set())
+
     def test_no_permission(self):
         self.obex.refuse = True
         self.messages.open("AA")

@@ -7,7 +7,9 @@ umask 077
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 file=${1:-$HOME/deskring-source-key.asc}
 [ ! -e "$file" ] || { echo "$file exists already. Nothing was changed." >&2; exit 1; }
-if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx SOURCE_KEY; then
+if { gh secret list --repo "$repo" --json name --jq '.[].name'
+     gh secret list --repo "$repo" --env github-pages --json name --jq '.[].name' 2>/dev/null ||
+         true; } | grep -qx SOURCE_KEY; then
     echo "$repo has a key already. A new one would lock out who uses the source." >&2
     exit 1
 fi

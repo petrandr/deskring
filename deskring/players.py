@@ -42,7 +42,10 @@ class Players:
 
     def resume(self, at_once=False):
         """After the last call. A player that was closed or used meanwhile is left alone."""
-        if not self._in_call:
+        if self._timer and at_once:  # about to continue anyway
+            GLib.source_remove(self._timer)
+            self._timer = 0
+        elif not self._in_call:
             return
         self._in_call = False
 

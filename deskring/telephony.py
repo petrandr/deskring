@@ -10,6 +10,16 @@ ROOT = "/org/pipewire/Telephony"
 AG = NAME + ".AudioGateway1"
 CALL = NAME + ".Call1"
 MANAGER = "org.freedesktop.DBus.ObjectManager"
+TIMEOUT = 5000  # ms
+TRIES = 5  # reads without an answer, until the calls count as gone
+AGAIN = 1000  # ms
+
+
+def _no_answer(error):
+    """The service is there and did not answer in time: that says nothing about the calls."""
+    return error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT) or any(
+        error.matches(Gio.DBusError.quark(), code) for code in (
+            Gio.DBusError.NO_REPLY, Gio.DBusError.TIMEOUT, Gio.DBusError.TIMED_OUT))
 
 
 class Telephony(GObject.Object):
@@ -30,6 +40,7 @@ class Telephony(GObject.Object):
         self.calls = []
         self._busy = self._dirty = False
         self._epoch = 0
+        self._unanswered, self._tries = False, 0
         bus.signal_subscribe(self.NAME, None, None, None, None,
                              Gio.DBusSignalFlags.NONE, lambda *_: self.refresh())
         Gio.bus_watch_name_on_connection(
@@ -42,7 +53,7 @@ class Telephony(GObject.Object):
 
     def _vanished(self):
         self._epoch += 1
-        self._busy = False
+        self._busy, self._tries = False, 0
         self.available = False
         self.gateways, self.calls = {}, []
         self.emit("changed")
@@ -52,13 +63,19 @@ class Telephony(GObject.Object):
         if self._busy:
             self._dirty = True
             return
-        self._busy, self._dirty = True, False
+        self._busy, self._dirty, self._unanswered = True, False, False
         epoch = self._epoch
 
         def done(gateways, calls):
             if epoch != self._epoch:
                 return
             self._busy = False
+            if self._unanswered and self._tries < TRIES:
+                self._tries += 1
+                GLib.timeout_add(AGAIN, lambda: epoch == self._epoch and self.refresh() and False)
+                return
+            if not self._unanswered:
+                self._tries = 0
             if self._dirty:
                 return self.refresh()
             self.gateways, self.calls = gateways, calls
@@ -100,11 +117,12 @@ class Telephony(GObject.Object):
         def done(bus, result):
             try:
                 value = bus.call_finish(result).unpack()[0]
-            except GLib.Error:
+            except GLib.Error as error:
                 value = nothing  # it went away between the signal and this read
+                self._unanswered = self._unanswered or _no_answer(error)
             callback(value)
         self.bus.call(self.NAME, path, iface, method, None, None,
-                      Gio.DBusCallFlags.NO_AUTO_START, 5000, None, done)
+                      Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT, None, done)
 
     def _do(self, path, iface, method, args=None, on_error=None):
         def done(bus, result):

@@ -23,7 +23,7 @@ class FakePhone:
     def __init__(self, bus):
         self.bus, self.calls, self.regs, self.log = bus, {}, {}, []
         self.connected = True
-        self.n = 0
+        self.n = self.silent = 0  # silent: how many questions to leave unanswered
         self._export(ROOT, OM)
         self._export(AG, OM + AGI)
         Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
@@ -40,6 +40,9 @@ class FakePhone:
                                   "State": GLib.Variant("s", state)}}
 
     def _method(self, _b, _s, path, _i, method, args, invocation):
+        if method == "GetManagedObjects" and self.silent:
+            self.silent -= 1
+            return
         if method == "GetManagedObjects":
             if path == ROOT:
                 out = {AG: {NAME + ".AudioGateway1": {

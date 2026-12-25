@@ -1,8 +1,11 @@
 """How calls and contacts are grouped. Apart from the other tests because GTK, once
 loaded, keeps the test bus open and makes closing it wait half a minute."""
 from datetime import date, datetime, timedelta
+import json
 import os
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -85,6 +88,75 @@ class DeclineTest(unittest.TestCase):
         self.assertEqual(self.replies(("/ag1/call1", "incoming")), ([], 1))
         self.assertEqual(self.replies(("/ag1/call2", "active")), ([("99123456", "Later")], 0))
         self.assertEqual(self.replies(("/ag1/call1", "active")), ([], 0))  # answered there
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.app = mock.Mock(config=dict(DEFAULTS), save_failed=False,
+                             config_path=os.path.join(folder.name, "sub", "config.json"))
+        self.app._save = lambda *args: App._save(self.app, *args)
+
+    def saved(self):
+        with open(self.app.config_path) as f:
+            return json.load(f)
+
+    def test_full_disk(self):
+        self.app._save("name", "Anna")
+        self.assertEqual(os.stat(self.app.config_path).st_mode & 0o777, 0o600)
+        with mock.patch("deskring.app.os.fsync", side_effect=OSError("full")), mock.patch(
+                "sys.stderr"):
+            self.app._save("name", "Eva")
+            self.app._save("name", "Eva")
+        self.assertEqual((self.saved()["name"], self.app.config["name"]), ("Anna", "Eva"))
+        self.app.tell.assert_called_once()
+        self.assertEqual(os.listdir(os.path.dirname(self.app.config_path)), ["config.json"])
+        self.app._save("ring", False)
+        self.assertEqual(self.saved()["name"], "Eva")
+
+    def test_favorites_from_earlier_versions(self):
+        self.app.book = ContactBook()
+        self.app.book.set([Contact("Anna", "+12125550123"), Contact("Eva", "+35799123456"),
+                           Contact("Bob", "+12025550199"), Contact("Zoe", "+13025550199")], [])
+        self.app.config["favorites"] = {"25550123": True, "99123456": True, "25550199": True}
+        App._renew_favorites(self.app)
+        self.assertEqual(self.saved()["favorites"],
+                         {"2125550123": True, "99123456": True, "25550199": True})
+
+
+class NotificationTest(unittest.TestCase):
+    def test_no_disguised_links(self):
+        link = '<a href="https://example.com">Your bank</a> & co'
+        for answers, shown in (((True,), link), ((False, ["body"]), link), (
+                (False, ["body", "body-markup"]),
+                '&lt;a href="https://example.com"&gt;Your bank&lt;/a&gt; &amp; co')):
+            app = mock.Mock(markup=None)
+            app.get_dbus_connection().call_sync.return_value.unpack.side_effect = [
+                (a,) for a in answers]
+            self.assertEqual([App.plain(app, link) for _ in range(2)], [shown] * 2)
+
+    def test_whether_the_phone_showed_a_message(self):
+        app = mock.Mock(phone_texts=[(time.monotonic(), "Anna On my way, see you"),
+                                     (time.monotonic() - 900, "Eva Old news")])
+        app.book.name_for.return_value = "Anna"
+        for text, shown in (("On my\nway", True), ("Old news", False), ("Other", False),
+                            ("", True)):
+            self.assertEqual(App._phone_showed(app, mock.Mock(
+                text=text, address="99123456")), shown, text)
+
+    def test_banner_when_the_phone_sends_none(self):
+        for fresh, came, expected in (({"99123456"}, False, 1), ({"99123456"}, True, 0),
+                                      (set(), False, 0)):
+            app = mock.Mock(telephony=mock.Mock(calls=[]), config=dict(DEFAULTS))
+            app.window.messages.open_now = ""
+            app._phone_showed.return_value = came
+            with mock.patch("deskring.app.GLib.timeout_add_seconds") as later:
+                App._message_arrived(app, None, mock.Mock(address="99123456"))
+            app._show_arrived.assert_not_called()
+            app.window.messages.fresh = fresh
+            later.call_args.args[1]()
+            self.assertEqual(app._show_arrived.call_count, expected)
 
 
 class ReminderTest(unittest.TestCase):

@@ -245,6 +245,18 @@ class LinkTest(unittest.TestCase):
                         return True
                 self.until(hung_up)
 
+    def test_idle_connections_do_not_keep_the_phone_out(self):
+        self.pair().close()
+        self.until(lambda: not self.link.connected)
+        idle = []
+        for _ in range(15):
+            idle.append(socket.create_connection(("127.0.0.1", self.link.tcp_port), 5))
+            self.addCleanup(idle[-1].close)
+            self.spin(0.02)
+        self.assertLessEqual(len(self.link.peers), 10)
+        self.phone()
+        self.until(lambda: self.link.connected)
+
     def test_answers_an_announcement(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
