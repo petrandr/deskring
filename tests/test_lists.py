@@ -19,6 +19,7 @@ from deskring.app import App, DEFAULTS  # noqa: E402
 from deskring.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
 from deskring.homepage import calls_to_return, headline  # noqa: E402
 from deskring.mainwindow import call_items, contact_items  # noqa: E402
+from deskring.messages import Message  # noqa: E402
 from deskring.quiet import quiet_until, turned  # noqa: E402
 from deskring.reminders import choices, due, settled, time_text  # noqa: E402
 from deskring.tracker import Call  # noqa: E402
@@ -142,8 +143,8 @@ class NotificationTest(unittest.TestCase):
         app.book.name_for.return_value = "Anna"
         for text, shown in (("On my\nway", True), ("Old news", False), ("Other", False),
                             ("", True)):
-            self.assertEqual(App._phone_showed(app, mock.Mock(
-                text=text, address="99123456")), shown, text)
+            self.assertEqual(App._phone_showed(app, Message(
+                "1", "99123456", "", text, "", False)), shown, text)
 
     def test_banner_when_the_phone_sends_none(self):
         for fresh, came, expected in (({"99123456"}, False, 1), ({"99123456"}, True, 0),
