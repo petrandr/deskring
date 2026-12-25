@@ -1,0 +1,56 @@
+name: Tell us how your phone did
+description: Whether it worked or not. This shows which phones and systems Deskring works with
+title: "Phone: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Good news is as useful as bad news. Everything here is public, so please leave out names and phone numbers.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      description: Model and Android or iOS version
+      placeholder: iPhone 15, iOS 26
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Linux distribution
+      options:
+        - Ubuntu 26.04
+        - Ubuntu 24.04
+        - Debian 13
+        - Fedora
+        - openSUSE Tumbleweed
+        - Arch Linux or Manjaro
+        - Another one (say which below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Deskring version
+      description: In the menu, under About Deskring
+      placeholder: 0.1.3
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      description: Leave out what you didn't try or what failed, and say which below
+      options:
+        - label: Pairing
+        - label: Making and answering calls
+        - label: Hearing the other person
+        - label: The other person hearing you
+        - label: Contacts and call history
+        - label: Reading text messages
+        - label: Sending text messages
+        - label: Phone notifications (Android)
+  - type: textarea
+    id: notes
+    attributes:
+      label: What didn't work, or needs explaining?
