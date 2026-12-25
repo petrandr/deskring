@@ -104,15 +104,23 @@ issue first.
 
 Contributions are under the project's license, the [GPL, version 3](LICENSE).
 
+## Changelog
+
+Every change that people will notice gets a line in [CHANGELOG.md](CHANGELOG.md), under
+"Unreleased", in the same commit. Say what is different for them, not how the code does it.
+
 ## Release
 
-A version tag has GitHub build all packages, test them and publish the release:
+Versions go up by one at the end: 0.1.0, 0.1.1, 0.1.2 and so on. In `CHANGELOG.md`, put the new
+version and the date above what is under "Unreleased", as in `## 0.1.4 - 2027-01-31`, and commit.
+See what the release will say with `packaging/release-notes.sh 0.1.4`.
+
+A version tag then has GitHub build all packages, test them and publish the release with those
+notes. Without them in the changelog, it is not published:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.1.4 && git push origin v0.1.4
 ```
-
-Versions go up by one at the end: 0.1.0, 0.1.1, 0.1.2 and so on.
 
 After that, `.github/workflows/source.yml` puts the packages of the last three releases into the
 source for apt, dnf and zypper on GitHub Pages (`packaging/build-source.sh`). It is signed with the

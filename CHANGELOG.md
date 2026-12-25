@@ -1,0 +1,71 @@
+# Changelog
+
+What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
+
+## Unreleased
+
+## 0.1.3 - 2026-12-25
+
+### Added
+
+- **Updates through the package manager:** Deskring can be installed and updated with apt, dnf and
+  zypper. The [README](https://github.com/petrandr/deskring#install) tells how.
+
+### Changed
+
+- New installs hide the text of notifications while Deskring is locked. If you had Deskring
+  before, your choice stays. It is in Preferences: "Show text while Deskring is locked".
+- When KDE Connect does not show a new text message within a few seconds, Deskring shows it.
+
+### Fixed
+
+- Two phone numbers with the same last 8 digits were taken for one person, so a name could be
+  wrong and a text could go to the other number. Whole numbers are compared now, and a text goes
+  to the number shown above the conversation.
+- New texts stayed away after the phone once did not answer. Deskring now keeps asking.
+- Older texts disappeared from the list when the phone sent one without a date.
+- Settings were lost, and the ringtone could keep ringing, when the disk was full.
+- A ringing call was reported as missed when the calling service was slow to answer.
+- A phone link with an extension gave a wrong number. The extension is now left out.
+- Music stayed paused when Deskring was quit right after a call.
+
+### Security
+
+- Text from the phone is always shown as plain text in notifications, on every desktop.
+- Other devices on the network can no longer keep the phone's notifications from connecting.
+- The wait after wrong passcodes no longer depends on the computer's clock.
+
+## 0.1.2 - 2026-12-24
+
+### Added
+
+- Choose the ringtone and the sound of new texts, or use your own files. Texts had no sound before.
+- An About window, which shows the version.
+
+### Fixed
+
+- A text cursor appeared on the Legal page of the About window.
+
+## 0.1.1 - 2026-12-24
+
+### Changed
+
+- Deskring is described as an app for smartphones, with what is known about iPhones. The app
+  itself works as before.
+
+## 0.1.0 - 2026-12-24
+
+The first version under the name Deskring. It was called PhoneDesk before.
+
+### Added
+
+- **Calls** over Bluetooth: answer, reject, dial and hold, and talk through the computer. Decline
+  with a message, get a reminder to call back, and have music pause during calls.
+- **Texts** over Bluetooth: read, search, write and reply.
+- **Contacts, favorites and the call history** from the phone.
+- **Phone notifications** from Android, through the KDE Connect app.
+- **Call recording**, off until you turn it on.
+- **Do not disturb**, for a while or daily, with favorites getting through.
+- **A passcode**, which also locks Deskring together with the screen.
+- A panel icon, a light and a dark look, and a problem report about the sound of calls.
+- Packages for Ubuntu 26.04 and 24.04, Debian 13, Fedora, openSUSE and Arch.

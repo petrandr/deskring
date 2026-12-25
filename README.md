@@ -7,6 +7,7 @@ Answer from there and leave the phone where it is.</p>
   <a href="https://petrandr.github.io/deskring/">Website</a> ·
   <a href="https://github.com/petrandr/deskring/releases/latest">Download</a> ·
   <a href="docs/guide.md">Guide</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
   <a href="CONTRIBUTING.md">Development</a> ·
   <a href="https://ko-fi.com/petrosandreou">Support</a>
 </p>
