@@ -2,7 +2,7 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
-## Unreleased
+## 0.1.4 - 2026-12-26
 
 ### Changed
 
