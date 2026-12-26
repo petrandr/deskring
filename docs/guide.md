@@ -150,6 +150,20 @@ from the contacts starred on the phone; for a star changed in Deskring, the last
 the number are saved, without the name. The same goes for a missed call marked as needing no
 call back. A reminder to call back is saved with the name and number until it is due.
 
+When the phone disconnects, what it shared stays in Deskring until you quit. Two choices in
+Preferences > Security change that:
+
+- **Lock when the phone disconnects** locks Deskring once the phone has been gone for a minute.
+  It needs a passcode.
+- **Clear phone data after disconnecting** removes messages, contacts, call history, phone
+  notifications and a text you had not sent yet, after the time you choose. They load again when
+  the phone is back; until then a caller may show without a name. Settings, reminders, recordings
+  and your changes to favorites stay. Notifications stay as long as the phone still reaches
+  Deskring over Wi-Fi.
+
+Both count the time the computer sleeps. The phone counts as gone when its Bluetooth connection
+ends.
+
 The passcode keeps out someone at your unlocked computer. It cannot stop someone who
 can run programs or change files in your account, so lock the screen too. Forgot it?
 Quit Deskring and delete ~/.config/deskring/passcode.json.

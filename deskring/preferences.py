@@ -1,6 +1,7 @@
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from . import sounds
+from .away import CLEAR_AFTER
 from .edition import DEV, NAME, OTHER_NAME
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
@@ -392,6 +393,21 @@ class Preferences(Adw.PreferencesDialog):
         self.after.connect("notify::selected", lambda r, _p: app.set_option(
             "lock-after", minutes[r.get_selected()]))
         security.add(self.after)
+        self.away = self._switch(
+            "Lock when the phone disconnects", "After a minute, so that a short dropout does "
+            "not lock Deskring", app.config["away-lock"],
+            lambda on: app.set_option("away-lock", on))
+        security.add(self.away)
+        clear = Adw.ComboRow(
+            title="Clear phone data after disconnecting",
+            subtitle="Messages, contacts, calls and notifications",
+            model=Gtk.StringList.new([label for label, _m in CLEAR_AFTER]))
+        times = [m for _l, m in CLEAR_AFTER]
+        if app.config["away-clear"] in times:
+            clear.set_selected(times.index(app.config["away-clear"]))
+        clear.connect("notify::selected", lambda r, _p: app.set_option(
+            "away-clear", times[r.get_selected()]))
+        security.add(clear)
         reset = Adw.PreferencesGroup()
         page.add(reset)
         row = Adw.ActionRow(title=f"Reset {NAME}",
@@ -479,3 +495,4 @@ class Preferences(Adw.PreferencesDialog):
         self.set_button.set_label("Change" if on else "Set")
         self.remove_button.set_visible(on)
         self.after.set_sensitive(on)
+        self.away.set_sensitive(on)

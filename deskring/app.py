@@ -14,6 +14,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
+from .away import LOCK_SECONDS, Absence  # noqa: E402
 from .bluetooth import Bluetooth  # noqa: E402
 from .callwindow import CallWindow  # noqa: E402
 from .compat import icon_theme, load_style  # noqa: E402
@@ -58,6 +59,7 @@ DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # se
             "own-sounds": {},  # the names of the user's own files
             "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": False,
+            "away-lock": False, "away-clear": 0,  # minutes, see away.py
             "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
             "media-sound": False, "messages": True,
             "recording": False, "pause-media": True,
@@ -122,6 +124,7 @@ class App(Adw.Application):
             os.path.join(GLib.get_user_config_dir(), FOLDER, "passcode.json"))
         self.locked = self.passcode.is_set
         self.last_used = 0
+        self.away = {what: Absence(self._now) for what in ("lock", "clear", "notifications")}
         self.link_peer = None
         self.pending_number = ""  # to show on the keypad once unlocked
         self.pending_message = ""  # the conversation to open then
@@ -144,6 +147,7 @@ class App(Adw.Application):
         self.sync_retries = 0
         self.synced = set()
         self.resets = 0
+        self.clears = 0  # how often what the phone shared was forgotten
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -226,6 +230,7 @@ class App(Adw.Application):
                 Gio.DBusSignalFlags.NONE,
                 lambda *args: self.lock() if args[5].unpack()[0] else None)
         GLib.timeout_add_seconds(5, self._lock_if_unused)
+        GLib.timeout_add_seconds(5, self._follow_absence)
         GLib.timeout_add_seconds(10, self._check_reminders)
         GLib.timeout_add_seconds(5, self._follow_quiet)
         self._follow_quiet()
@@ -295,6 +300,20 @@ class App(Adw.Application):
             self.lock()
         return GLib.SOURCE_CONTINUE
 
+    def _follow_absence(self):
+        """Locks and clears once the phone has been gone for as long as the user chose."""
+        here, away = bool(self.telephony.gateways), self.away
+        if away["lock"].due(here, LOCK_SECONDS if self.config["away-lock"] else 0):
+            self.lock()
+        seconds = self.config["away-clear"] * 60
+        if away["clear"].due(here, seconds):
+            self._forget_phone_data()
+        # They come over Wi-Fi, which phones leave to save power while they are still here.
+        if away["notifications"].due(here or bool(self.link.connected), seconds):
+            self._forget_notifications()
+            self.phone_texts.clear()
+        return GLib.SOURCE_CONTINUE
+
     def lock(self):
         if self.passcode.is_set and not self.locked:
             self.locked = True
@@ -351,6 +370,11 @@ class App(Adw.Application):
             self._reconnect()
         elif name.startswith("quiet"):
             self._follow_quiet()
+        elif name == "away-lock":
+            self.away["lock"].restart()
+        elif name == "away-clear":
+            self.away["clear"].restart()
+            self.away["notifications"].restart()
         elif name == "messages":
             if value:
                 self.open_messages(again=True)
@@ -449,20 +473,27 @@ class App(Adw.Application):
             on_done(error)
         self.phones.forget_all(forgotten)
 
-    def _forget_everything(self):
-        self.resets += 1  # a contact download still under way is not wanted any more
+    def _forget_phone_data(self):
+        """Messages, contacts and calls. The phone sends them again when it is back."""
+        self.clears += 1  # a contact download still under way is not wanted any more
         self.sync_retries = 0
         self.synced = set()
-        self.link.reset()
+        self.sync_result, self.synced_at = "", None
         self._forget_messages()
+        self.book.set([], [])
+        self.window.show_book(self.book)
+        self.clear_missed()
+        self._show_status()
+
+    def _forget_everything(self):
+        self.resets += 1
+        self.link.reset()
+        self._forget_phone_data()
         self.heard_in, self.asked_about = {}, None
         self.report.clear()
         self.withdraw_notification("sound")
-        self.book.set([], [])
-        self.window.show_book(self.book)
         self.window.entry.set_text("")
         self.window.stack.set_visible_child_name("home")
-        self.clear_missed()
         self.sound.stop()
         self.sound.stop_playing()
         sounds.forget()
@@ -480,7 +511,6 @@ class App(Adw.Application):
             pass
         self.passcode.remove()
         self.passcode_changed()
-        self.sync_result, self.synced_at = "", None
         self._apply_appearance()
         self.window.show_greeting()
         self._recording_changed()
@@ -757,6 +787,7 @@ class App(Adw.Application):
                 self.sync_contacts()
         # Forget phones that left, so that they are read again when they return.
         self.synced &= set(self.telephony.gateways.values())
+        self._follow_absence()
         if self.messages.state != "off" and (
                 self.messages.address not in self.telephony.gateways.values()):
             self.messages.close()
@@ -1138,6 +1169,7 @@ class App(Adw.Application):
         elif not link.paired:
             self._forget_notifications()
         self.link_peer = connected
+        self._follow_absence()
         self.window.notifications.update()
         self._show_phone()
 
@@ -1374,12 +1406,13 @@ class App(Adw.Application):
             return
         self.syncing = True
         self.emit("state-changed")
-        resets = self.resets
+        clears = self.clears
 
         def done(contacts, history, starred, error):
             self.syncing = False
-            if resets != self.resets:
-                return
+            if clears != self.clears:
+                self.emit("state-changed")
+                return self.sync_contacts()  # if the phone is back, it was not asked yet
             self.sync_result = ("The phone did not share its contacts" if error else
                                 f"{len(contacts)} phone numbers loaded")
             self.open_messages()  # after the contacts: one question at a time on the phone

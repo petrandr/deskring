@@ -16,6 +16,7 @@ gi.require_version("Adw", "1")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import App, DEFAULTS  # noqa: E402
+from deskring.away import Absence  # noqa: E402
 from deskring.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
 from deskring.homepage import calls_to_return, headline  # noqa: E402
 from deskring.mainwindow import call_items, contact_items  # noqa: E402
@@ -125,6 +126,80 @@ class SettingsTest(unittest.TestCase):
         App._renew_favorites(self.app)
         self.assertEqual(self.saved()["favorites"],
                          {"2125550123": True, "99123456": True, "25550199": True})
+
+
+class AwayTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000
+        self.absence = Absence(lambda: self.now)
+
+    def after(self, seconds, here=False, limit=60):
+        self.now += seconds
+        return self.absence.due(here, limit)
+
+    def test_once_each_time_the_phone_leaves(self):
+        self.assertFalse(self.after(900))  # it was never here
+        self.after(5, here=True)
+        self.assertEqual([self.after(5) for _ in range(14)], [False] * 11 + [True, False, False])
+        self.after(5, here=True)
+        self.assertFalse(self.after(5))
+        self.assertTrue(self.after(60))
+
+    def test_a_short_dropout(self):
+        self.after(0, here=True)
+        self.assertFalse(self.after(50))
+        self.after(5, here=True)
+        self.assertFalse(self.after(50))
+
+    def test_sleep_counts(self):
+        self.after(0, here=True)
+        self.assertTrue(self.after(8 * 3600))
+
+    def test_choosing_while_the_phone_is_away(self):
+        self.after(0, here=True)
+        self.assertFalse(self.after(900, limit=0))
+        self.absence.restart()
+        self.assertFalse(self.after(50))
+        self.assertTrue(self.after(10))
+
+    def app(self, **config):
+        app = mock.Mock(config=DEFAULTS | config, phone_texts=["Anna Hello"],
+                        away={k: Absence(lambda: self.now)
+                              for k in ("lock", "clear", "notifications")})
+        self.follow(app, 0, True, True)
+        return app
+
+    def follow(self, app, seconds, phone, link):
+        self.now += seconds
+        app.telephony.gateways = {"/ag1": "00:00:00:00:00:01"} if phone else {}
+        app.link.connected = link
+        App._follow_absence(app)
+        return (app.lock.call_count, app._forget_phone_data.call_count,
+                app._forget_notifications.call_count)
+
+    def test_what_happens_when(self):
+        self.assertEqual(self.follow(self.app(), 9000, False, False), (0, 0, 0))
+        app = self.app(**{"away-lock": True, "away-clear": 5})
+        self.assertEqual(self.follow(app, 60, False, False), (1, 0, 0))
+        self.assertEqual(self.follow(app, 240, False, False), (1, 1, 1))
+        self.assertEqual(app.phone_texts, [])
+        self.assertEqual(self.follow(app, 9000, False, False), (1, 1, 1))
+
+    def test_notifications_stay_while_the_phone_is_reachable(self):
+        app = self.app(**{"away-clear": 1})
+        self.assertEqual(self.follow(app, 9000, True, False), (0, 0, 0))
+        self.assertEqual(self.follow(app, 9000, False, True), (0, 1, 0))
+        self.assertEqual(self.follow(app, 60, False, False), (0, 1, 1))
+
+    def test_a_contact_download_that_ends_after_clearing(self):
+        app = mock.Mock(testing=False, syncing=False, clears=0, resets=0)
+        app.telephony.gateways = {"/ag1": "00:00:00:00:00:01"}
+        with mock.patch("deskring.app.sync") as sync, mock.patch("deskring.app.Gio"):
+            App.sync_contacts(app)
+            app.clears += 1
+            sync.call_args.args[2]([Contact("Anna", "99123456")], [], [], "")
+        app.book.set.assert_not_called()
+        app.sync_contacts.assert_called_once()  # the phone may be back by now
 
 
 class NotificationTest(unittest.TestCase):

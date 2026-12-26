@@ -307,6 +307,10 @@ class MessagesPage(Adw.Bin):
         self.query.set_text("")
         self.entry.set_text("")
         self.split.set_show_content(False)
+        self.window.new_message = None  # to write again after unlocking
+        for dialog in list(self.window.get_dialogs()):
+            if isinstance(dialog, NewMessageDialog):
+                dialog.force_close()
 
     # The list
 

@@ -2,6 +2,16 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
+## Unreleased
+
+### Added
+
+- **Clear phone data after disconnecting:** Deskring can remove messages, contacts, call history
+  and notifications once the phone has been gone for 1 minute to 1 hour. They load again when it
+  is back. Off unless you choose a time in Preferences > Security.
+- **Lock when the phone disconnects:** with a passcode, Deskring can lock once the phone has been
+  gone for a minute. It is in the same place, and off at first.
+
 ## 0.1.4 - 2026-12-26
 
 ### Changed
