@@ -23,7 +23,24 @@ def time_text(when, today=None):
 
 
 def shown_text(message):
-    return message.text or ("Picture message" if message.picture else "Empty message")
+    return message.text or ("Picture message" if message.picture else
+                            "…" if message.cut else "Empty message")
+
+
+def arrange(box, widgets, wanted, build):
+    """Makes the children of a box those for the keys in wanted, in that order. Those that are
+    there stay as they are. widgets is {key: child}; returns the new one."""
+    for key in [k for k in widgets if k not in wanted]:
+        box.remove(widgets.pop(key))
+    found, before = {}, None
+    for key in wanted:
+        child = found[key] = widgets.get(key) or build(key)
+        if key not in widgets:
+            box.insert_child_after(child, before)
+        elif child.get_prev_sibling() != before:
+            box.reorder_child_after(child, before)
+        before = child
+    return found
 
 
 class ConversationRow(Gtk.ListBoxRow):
@@ -102,7 +119,9 @@ class MessagesPage(Adw.Bin):
         self.key = self.address = ""  # of the open conversation
         self.drafts = {}
         self.fresh = set()  # conversations with messages that came while Deskring ran
-        self._drawn = self._listed = None
+        self._rows, self._listed = {}, None
+        self._drawn = {}  # what is shown of a message: its widget
+        self._from_end = None  # where to stay when older messages come in above
 
         self.query = Gtk.SearchEntry(placeholder_text="Search messages", hexpand=True)
         self.query.connect("search-changed", lambda *_: self._show_list())
@@ -180,8 +199,17 @@ class MessagesPage(Adw.Bin):
         place = self.scroller.get_vadjustment()
 
         def resized(*_):
+            """This comes while GTK lays the page out, too late for it to move the messages
+            there: without a second time, they would only move at the next change."""
             if self._at_end:
                 place.set_value(place.get_upper() - place.get_page_size())
+            elif self._from_end is not None:
+                place.set_value(place.get_upper() - self._from_end)
+            else:
+                return
+            self._from_end = None
+            GLib.idle_add(lambda: self.bubbles.get_parent().queue_allocate(),
+                          priority=GLib.PRIORITY_HIGH_IDLE)
         place.connect("changed", resized)
         place.connect("value-changed", lambda *_: setattr(
             self, "_at_end",
@@ -294,9 +322,19 @@ class MessagesPage(Adw.Bin):
                   for c, name in found]
         if listed != self._listed:
             self._listed = listed
-            self.list.remove_all()
-            for conversation, name in found:
-                self.list.append(ConversationRow(conversation, name))
+            # Rows that say the same stay, and with them the place in the list.
+            rows = dict(zip(listed, found))
+            for key in [k for k in self._rows if k not in rows]:
+                self.list.remove(self._rows.pop(key))
+            for i, (key, (conversation, name)) in enumerate(rows.items()):
+                row = self._rows.get(key)
+                if row and row.get_index() == i:
+                    continue
+                if row:
+                    self.list.remove(row)
+                else:
+                    row = self._rows[key] = ConversationRow(conversation, name)
+                self.list.insert(row, i)
         self._select()
 
     def _select(self):
@@ -316,7 +354,7 @@ class MessagesPage(Adw.Bin):
         self.address = address if address and not (
             conversation and same_number(address, conversation.address)
         ) else conversation.address if conversation else address
-        self._drawn, self._at_end = None, True
+        self._from_end, self._at_end = None, True
         self.entry.set_text(self.drafts.get(key, ""))
         self.entry.set_position(-1)
         self.split.set_show_content(True)
@@ -352,7 +390,7 @@ class MessagesPage(Adw.Bin):
     def _show_chat(self):
         self.chat.set_visible_child_name("chat" if self.key else "none")
         if not self.key:
-            self._drawn = None
+            self._drawn = arrange(self.bubbles, self._drawn, [], None)
             return
         conversation = next((c for c in self.conversations if c.key == self.key), None)
         name = (self.name_for(conversation)
@@ -367,21 +405,26 @@ class MessagesPage(Adw.Bin):
         self.no_reply.set_visible(not reply)
         self._typed()
         shown = conversation.messages[-SHOWN:] if conversation else ()
-        drawn = [(m.id, m.text, m.state) for m in shown], date.today()
-        if drawn == self._drawn:
-            return
-        self._drawn = drawn
-        while child := self.bubbles.get_first_child():
-            self.bubbles.remove(child)
-        day = None
+        wanted, day = {}, None
         for message in shown:
             when = datetime.fromisoformat(message.when) if message.when else None
+            heading = ""
             if when and when.date() != day:
                 day = when.date()
-                self.bubbles.append(Gtk.Label(label=day_text(day, date.today()), margin_top=10,
-                                              margin_bottom=4,
-                                              css_classes=["caption", "dim-label"]))
-            self.bubbles.append(self._bubble(message, when))
+                heading = day_text(day, date.today())
+            wanted[message.id, message.text, message.state, heading] = message, when
+        place = self.scroller.get_vadjustment()
+        if not self._at_end and next(iter(wanted), None) != next(iter(self._drawn), None):
+            self._from_end = place.get_upper() - place.get_value()
+
+        def build(key):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            if key[-1]:
+                box.append(Gtk.Label(label=key[-1], margin_top=10, margin_bottom=4,
+                                     css_classes=["caption", "dim-label"]))
+            box.append(self._bubble(*wanted[key]))
+            return box
+        self._drawn = arrange(self.bubbles, self._drawn, wanted, build)
 
     @staticmethod
     def _bubble(message, when):
@@ -389,8 +432,9 @@ class MessagesPage(Adw.Bin):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=side,
                       margin_start=36 if message.mine else 0,
                       margin_end=0 if message.mine else 36)
-        text = Gtk.Label(label=shown_text(message) + ("…" if message.cut else ""), wrap=True,
-                         wrap_mode=2, xalign=0, selectable=True, can_focus=False,
+        more = "…" if message.cut and message.long else ""
+        text = Gtk.Label(label=shown_text(message) + more, wrap=True, wrap_mode=2,
+                         xalign=0, selectable=True, can_focus=False,
                          max_width_chars=44, halign=side,
                          css_classes=["bubble", "mine" if message.mine else "theirs"])
         if not message.text:

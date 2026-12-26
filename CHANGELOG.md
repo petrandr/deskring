@@ -4,6 +4,18 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
 
 ## Unreleased
 
+### Changed
+
+- Texts appear sooner after the phone connects, the newest first and all at once. Older ones
+  follow in one go, and the open conversation stays where it is.
+
+### Fixed
+
+- A new text in an open conversation was hidden behind the text field for some seconds.
+- Emojis were missing from texts, and a text of emojis only was shown as "Empty message".
+- Line breaks were missing from texts.
+- A text with emojis or several lines sent from Deskring appeared twice in the conversation.
+
 ## 0.1.3 - 2026-12-25
 
 ### Added

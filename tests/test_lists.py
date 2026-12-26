@@ -20,6 +20,7 @@ from deskring.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
 from deskring.homepage import calls_to_return, headline  # noqa: E402
 from deskring.mainwindow import call_items, contact_items  # noqa: E402
 from deskring.messages import Message  # noqa: E402
+from deskring.messagespage import arrange  # noqa: E402
 from deskring.quiet import quiet_until, turned  # noqa: E402
 from deskring.reminders import choices, due, settled, time_text  # noqa: E402
 from deskring.tracker import Call  # noqa: E402
@@ -158,6 +159,43 @@ class NotificationTest(unittest.TestCase):
             app.window.messages.fresh = fresh
             later.call_args.args[1]()
             self.assertEqual(app._show_arrived.call_count, expected)
+
+
+class FakeBox:
+    """Of Gtk.Box, what arrange() uses. The real one needs a screen."""
+    def __init__(self):
+        self.children = []
+
+    def _place(self, child, before):
+        self.children.insert(self.children.index(before) + 1 if before else 0, child)
+
+    insert_child_after = _place
+
+    def reorder_child_after(self, child, before):
+        self.children.remove(child)
+        self._place(child, before)
+
+    def remove(self, child):
+        self.children.remove(child)
+
+
+class ArrangeTest(unittest.TestCase):
+    def test_what_is_there_stays(self):
+        box, built, widgets = FakeBox(), [], {}
+
+        def build(key):
+            child = mock.Mock(key=key)
+            child.get_prev_sibling = lambda: (
+                [None] + box.children)[box.children.index(child)]
+            built.append(key)
+            return child
+        for wanted, new in (("cd", "cd"), ("cde", "e"), ("abcde", "ab"), ("abcxe", "x"),
+                            ("ecb", ""), ("", "")):
+            built.clear()
+            widgets = arrange(box, widgets, list(wanted), build)
+            self.assertEqual(("".join(c.key for c in box.children), "".join(built)),
+                             (wanted, new))
+            self.assertEqual(list(widgets), list(wanted))
 
 
 class ReminderTest(unittest.TestCase):

@@ -18,12 +18,14 @@ from .errors import error_text
 
 ACCESS, MESSAGE = OBEX + ".MessageAccess1", OBEX + ".Message1"
 PROPERTIES = "org.freedesktop.DBus.Properties"
-FIRST, LATER = 200, 25        # messages of each folder to ask for
+FIRST, LATER = 200, 25        # messages of each folder to ask for: in all, and to begin with
+STEP = 50
 CUT = 250                     # bytes: a listed text this long may be only the beginning
 POLL_SECONDS = 60             # until the phone has reported a message by itself...
 QUIET_POLL_SECONDS = 300      # ...and then
 MOST_POLL_SECONDS = 900       # while it does not answer
 READ_AT_ONCE = 30
+COMPLETED = 60                # recent messages whose emojis are asked for in advance
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,15 @@ class Message:
     cut: bool = False
     state: str = ""  # "sending", or "passed" once the phone has it
 
+    @property
+    def long(self):
+        return len(self.text.encode()) >= CUT
+
+    @property
+    def gaps(self):
+        """The phone left something out in the middle: emojis or line breaks."""
+        return self.cut and not self.long
+
 
 def conversation_key(address):
     """One for each person, however the number is written. Companies send from names."""
@@ -51,6 +62,11 @@ def can_reply(address):
     return bool(re.fullmatch(r"\+?[\d\s()./-]{2,}", address.strip()))
 
 
+def _listed(text):
+    """What stays of a text in every phone's list: Android leaves out emojis and line breaks."""
+    return "".join(re.sub("[\U00010000-\U0010ffff]", "", text).split())
+
+
 def message_from(path, props, mine):
     side = "Recipient" if mine else "Sender"
     text = props.get("Subject", "")
@@ -58,9 +74,13 @@ def message_from(path, props, mine):
         when = datetime.strptime(props.get("Timestamp", "")[:15], "%Y%m%dT%H%M%S").isoformat()
     except ValueError:
         when = ""
+    kind = props.get("Type", "").lower()
+    # Size counts as Java does, where an emoji is two. A phone that counts bytes instead
+    # only has more texts asked for than needed.
+    gaps = kind.startswith("sms") and props.get("Size", 0) > len(text.encode("utf-16-le")) // 2
     return Message(path, props.get(side + "Address") or props.get(side, ""),
                    props.get(side, ""), text, when, mine, bool(props.get("Read", True)) or mine,
-                   props.get("Type", "").lower() == "mms", len(text.encode()) >= CUT)
+                   kind == "mms", gaps or len(text.encode()) >= CUT)
 
 
 def bmessage(number, text):
@@ -146,9 +166,10 @@ class Phone:
             self.session = ""
         self.open(address)
 
-    def listing(self, folder, count):
+    def listing(self, folder, count, offset=0):
         found, = self.call(self.session, ACCESS, "ListMessages", GLib.Variant(
             "(sa{sv})", (folder, {"MaxCount": GLib.Variant("q", count),
+                                  "Offset": GLib.Variant("q", offset),
                                   "SubjectLength": GLib.Variant("y", 255)})))
         return [message_from(path, props, folder == "sent") for path, props in found.items()]
 
@@ -223,6 +244,8 @@ class Messages(GObject.Object):
         self._reports = False
         self._refreshing = False
         self._last = 0
+        self._complete_list = False  # the older messages are there too
+        self._soon = 0
         self._failures = 0  # refreshes in a row that the phone did not answer
         if bus:
             self._phone, self._jobs = Phone(bus), queue.SimpleQueue()
@@ -269,23 +292,69 @@ class Messages(GObject.Object):
             self.found = {}
         self._round += 1
         self.address, self._refreshing, self._reports = address, False, False
-        self._asked, self._failures = set(), 0
+        self._asked, self._failures, self._complete_list = set(), 0, False
         self._set_state("loading")
         self._ask(lambda phone: phone.open(address))
 
-        def loaded(folder, ready):
+        def both(phone):
+            if not phone.session:
+                self._refused()
+            return phone.listing("inbox", LATER), phone.listing("sent", LATER)
+
+        def loaded(value, error):
+            if error:
+                return self._set_state("failed")
+            self._merge("inbox", value[0])
+            self._merge("sent", value[1])
+            self._last = time.monotonic()
+            self._set_state("ready")
+            self._complete_recent()
+            self._load_older()
+        self._ask(both, loaded)
+
+    def _load_older(self):
+        """The newest messages are there at once. The rest takes a phone many seconds, so it is
+        asked for in steps, between which other things get their turn, and shown in one go."""
+        self._refreshing, address = True, self.address
+        newest = max((m.when for m in self.found.values() if not m.state), default="")
+        found = {"inbox": [], "sent": []}
+
+        def ask(folder, offset):
+            def step(phone):
+                phone.ensure(address)
+                return phone.listing(folder, STEP, offset)
+
             def done(messages, error):
-                if self.state != "loading":
-                    return
                 if error:
-                    return self._set_state("failed")
-                self._merge(folder, messages)
-                self._last = time.monotonic()
-                self._set_state("ready" if ready else "loading")
-            return done
-        for folder in ("inbox", "sent"):
-            self._ask(lambda phone, f=folder: phone.listing(f, FIRST) if phone.session else
-                      self._refused(), loaded(folder, folder == "sent"))
+                    self._refreshing, self._last = False, time.monotonic()
+                    self._failures += 1
+                    return  # the next refresh tries again
+                found[folder] += messages
+                if len(messages) == STEP and offset + STEP < FIRST:
+                    ask(folder, offset + STEP)
+                elif folder == "inbox":
+                    ask("sent", 0)
+                else:
+                    self._complete_list = True
+                    self._refreshed(found["inbox"], found["sent"], newest)
+            self._ask(step, done)
+        ask("inbox", 0)
+
+    def _refreshed(self, inbox, sent, newest=None):
+        """newest: when the last known message came, if older ones may be among these."""
+        self._refreshing, self._last, self._failures = False, time.monotonic(), 0
+        known = set(self.found)
+        self._merge("inbox", inbox)
+        self._merge("sent", sent)
+        self.emit("changed")
+        for message in sorted(inbox, key=lambda m: m.when):
+            if message.id not in known and not message.read and (
+                    newest is None or message.when > newest):
+                if message.gaps:  # it is announced with its emojis
+                    self._complete(message, self._announce)
+                else:
+                    self._announce(message.id)
+        self._complete_recent()
 
     @staticmethod
     def _refused():
@@ -311,6 +380,8 @@ class Messages(GObject.Object):
     def refresh(self):
         if self.state != "ready" or self._refreshing:
             return
+        if not self._complete_list:
+            return self._load_older()
         self._refreshing, address, stuck = True, self.address, self._failures > 1
 
         def both(phone):
@@ -321,19 +392,45 @@ class Messages(GObject.Object):
             return phone.listing("inbox", LATER), phone.listing("sent", LATER)
 
         def done(value, error):
-            self._refreshing, self._last = False, time.monotonic()
             if error:  # it did share them before, so it is asked again, less and less often
+                self._refreshing, self._last = False, time.monotonic()
                 self._failures += 1
                 return
-            self._failures = 0
-            known = set(self.found)
-            self._merge("inbox", value[0])
-            self._merge("sent", value[1])
-            self.emit("changed")
-            for message in sorted(value[0], key=lambda m: m.when):
-                if message.id not in known and not message.read:
-                    self.emit("arrived", self.found[message.id])
+            self._refreshed(*value)
         self._ask(both, done)
+
+    def _announce(self, message_id):
+        if message_id in self.found:
+            self.emit("arrived", self.found[message_id])
+
+    def _complete(self, message, then=lambda _id: None):
+        """Loads what the list left out of a message, and calls then(id) in any case."""
+        self._asked.add(message.id)
+
+        def whole(text, error):
+            if error:
+                self._asked.discard(message.id)
+            elif text and message.id in self.found:
+                self.found[message.id] = replace(self.found[message.id], text=text, cut=False)
+                self._changed_soon()
+            then(message.id)
+        self._ask(lambda phone: phone.text(message.id), whole)
+
+    def _complete_recent(self):
+        """Those at the top of the list first, then the others, before anyone opens them."""
+        last = [c.last for c in self.conversations]
+        rest = sorted(self.found.values(), key=lambda m: m.when, reverse=True)
+        wanted = {m.id: m for m in last + rest if m.gaps and m.id not in self._asked}
+        for message in list(wanted.values())[:COMPLETED]:
+            self._complete(message)
+
+    def _changed_soon(self):
+        """Many answers in a row become one change on the screen."""
+        def changed():
+            self._soon = 0
+            self.emit("changed")
+            return GLib.SOURCE_REMOVE
+        self._soon = self._soon or GLib.timeout_add(300, changed)
 
     def _merge(self, folder, messages):
         mine, listed = folder == "sent", {m.id: m for m in messages}
@@ -343,8 +440,8 @@ class Messages(GObject.Object):
         for i, m in self.found.items():
             if m.state:
                 # One of ours shows up in the list once the phone has sent it.
-                if mine and any(n.id not in self.found and n.text[:100] == m.text[:100].replace(
-                        "\n", " ") and conversation_key(n.address) == conversation_key(m.address)
+                if mine and any(n.id not in self.found and _listed(n.text)[:100] == _listed(
+                        m.text)[:100] and conversation_key(n.address) == conversation_key(m.address)
                         for n in messages):
                     continue
             elif m.mine == mine and m.when > since and i not in listed:
@@ -391,13 +488,7 @@ class Messages(GObject.Object):
             return
         for message in reversed(conversation.messages[-100:]):
             if message.cut and message.id not in self._asked:
-                self._asked.add(message.id)
-
-                def whole(text, error, i=message.id):
-                    if not error and text and i in self.found:
-                        self.found[i] = replace(self.found[i], text=text, cut=False)
-                        self.emit("changed")
-                self._ask(lambda phone, i=message.id: phone.text(i), whole)
+                self._complete(message)
         unread = conversation.unread[-READ_AT_ONCE:] if mark else []
         for message in unread:
             self.found[message.id] = replace(message, read=True)

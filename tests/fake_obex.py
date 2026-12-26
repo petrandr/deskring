@@ -56,10 +56,12 @@ class FakeObex:
     def _listed(self, path):
         folder, address, name, text, when, read, kind = self.messages[path]
         side = "Recipient" if folder == "sent" else "Sender"
-        cut = text.replace("\n", " ").encode()[:255].decode("utf-8", "ignore")
+        plain = "".join(c for c in text if c <= "\uffff")  # as Android does
+        cut = plain.replace("\n", "").encode()[:255].decode("utf-8", "ignore")
         return {"Subject": GLib.Variant("s", cut), "Timestamp": GLib.Variant("s", when),
                 side: GLib.Variant("s", name), side + "Address": GLib.Variant("s", address),
-                "Read": GLib.Variant("b", read), "Type": GLib.Variant("s", kind)}
+                "Read": GLib.Variant("b", read), "Type": GLib.Variant("s", kind),
+                "Size": GLib.Variant("q", len(text.encode("utf-16-le")) // 2)}
 
     def _method(self, _b, _s, path, _i, method, args, invocation):
         args = args.unpack()
@@ -83,7 +85,7 @@ class FakeObex:
             found = sorted((p for p, m in self.messages.items() if m[0] == args[0]),
                            key=lambda p: self.messages[p][4], reverse=True)
             return invocation.return_value(GLib.Variant("(a{oa{sv}})", (
-                {p: self._listed(p) for p in found[:args[1]["MaxCount"]]},)))
+                {p: self._listed(p) for p in found[args[1]["Offset"]:][:args[1]["MaxCount"]]},)))
         elif method == "PushMessage":
             if self.broken:
                 return fail()

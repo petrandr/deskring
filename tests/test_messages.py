@@ -80,7 +80,7 @@ class MessagesTest(unittest.TestCase):
 
     def open(self):
         self.messages.open("AA")
-        self.until(lambda: self.messages.state == "ready")
+        self.until(lambda: self.messages._complete_list)  # the older ones too
 
     def test_loading_and_reading(self):
         self.open()
@@ -96,6 +96,31 @@ class MessagesTest(unittest.TestCase):
         self.until(lambda: not self.messages._refreshing)
         self.assertEqual(self.messages.found[self.first].text, self.long)  # still whole
         self.assertEqual((self.arrived, os.listdir(self.folder + "/deskring")), ([], []))
+
+    def test_newest_first_and_then_the_rest_in_one_go(self):
+        for i in range(130):
+            self.obex.add("inbox", "99777888", f"Old {i}", f"20261223T{i // 60:02}{i % 60:02}00",
+                          read=i % 10 > 0)
+        seen = []
+        self.messages.connect("changed", lambda m: seen.append(
+            (m.state, len(m.found), sum(x.mine for x in m.found.values()))))
+        self.open()
+        self.spin(0.5)
+        first = next(s for s in seen if s[1])
+        self.assertEqual(first, ("ready", 26, 1))  # never those received without those sent
+        self.assertEqual({s[1] for s in seen}, {0, 26, 134})
+        self.assertEqual(self.arrived, [])  # old ones that are unread are not news
+
+    def test_a_message_that_comes_while_the_rest_loads(self):
+        for i in range(130):
+            self.obex.add("inbox", "99777888", f"Old {i}", f"20261223T{i // 60:02}{i % 60:02}00")
+        self.messages.open("AA")
+        self.until(lambda: self.messages.state == "ready")
+        self.obex.add("inbox", "99777888", "News", "20261224T100000", read=False, report=True)
+        self.until(lambda: self.arrived)
+        self.until(lambda: self.messages._complete_list)
+        self.spin(1)
+        self.assertEqual((self.arrived, len(self.messages.found)), (["News"], 135))
 
     def test_reading_all(self):
         self.obex.add("inbox", "Shop", "Sale", "20261224T070000", read=False)
@@ -139,8 +164,8 @@ class MessagesTest(unittest.TestCase):
         self.assertIn(b"TEL:+35799123456\r\n", data)
         self.obex.deliver("20261224T110000")
         self.until(lambda: not states())  # the phone's own takes its place
-        self.assertEqual([m.text for m in self.messages.conversations[0].messages][-2:],
-                         ["Hello", "On my way"])
+        self.until(lambda: [m.text for m in self.messages.conversations[0].messages][-2:]
+                   == ["Hello", "On my\nway"])
         self.obex.broken = True
         self.messages.send("99123456", "Again", self.errors.append)
         self.until(lambda: self.errors)
@@ -167,6 +192,37 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual(self.errors, ["Your phone is not connected"])
         self.messages.close(forget=True)
         self.assertEqual(self.messages.conversations, [])
+
+    def test_emojis(self):
+        """The phone's list leaves them out."""
+        self.obex.add("inbox", "Shop", "Sale \U0001f389\nnow", "20261224T080000")
+        self.obex.add("inbox", "99777888", "Old \U0001f602", "20261224T070000")
+        self.obex.add("inbox", "99777888", "New", "20261224T071000")
+        self.open()
+
+        def texts(key):
+            return [m.text for c in self.messages.conversations if c.key == key
+                    for m in c.messages]
+        self.until(lambda: texts("shop") == ["Sale \U0001f389\nnow"])  # without opening it
+        self.until(lambda: texts("99777888") == ["Old \U0001f602", "New"])
+        self.obex.add("inbox", "99777888", "\U0001f499\U0001f602", "20261224T100000", read=False,
+                      report=True)
+        self.until(lambda: self.arrived)
+        self.assertEqual(self.arrived, ["\U0001f499\U0001f602"])
+        self.messages.refresh()
+        self.until(lambda: not self.messages._refreshing)
+        self.spin(0.2)
+        self.assertEqual(texts("99777888")[-1], "\U0001f499\U0001f602")
+
+    def test_sending_emojis(self):
+        self.open()
+        self.messages.send("99123456", "On my way \U0001f697\nSoon", self.errors.append)
+        self.until(lambda: self.obex.pushed and "passed" in [
+            m.state for m in self.messages.found.values()])
+        self.obex.deliver("20261224T110000")
+        self.until(lambda: not any(m.state for m in self.messages.found.values()))
+        self.until(lambda: [m.text for m in self.messages.found.values()
+                            if "way" in m.text] == ["On my way \U0001f697\nSoon"])
 
     def test_a_phone_that_does_not_answer_for_a_while(self):
         self.open()
