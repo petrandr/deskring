@@ -7,6 +7,7 @@ from .compat import wrap_box
 from ..phone.contacts import number_key
 from ..phone.messages import can_reply, conversation_key
 from .messagespage import ConversationRow, time_text
+from .pictures import picture
 from .radar import Radar
 from ..reminders import reminder_menu, time_text as reminder_time
 
@@ -122,7 +123,7 @@ class HomePage(Adw.Bin):
         if app.asks_support:
             self.sections.append(self._support())
         if chats:
-            rows = self._rows([ConversationRow(c, name)
+            rows = self._rows([ConversationRow(c, name, picture(app.book, name, c.address))
                                for c, name in zip(chats[:MESSAGES], people)])
             rows.connect("row-activated", lambda _l, row: self.write(row.key))
             self._section("Messages", "messages", rows)
@@ -186,7 +187,8 @@ class HomePage(Adw.Bin):
 
     def _person(self, item):
         face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        face.append(Adw.Avatar(size=48, text=item.name, show_initials=True))
+        face.append(Adw.Avatar(size=48, text=item.name, show_initials=True,
+                               custom_image=self.window.picture(item)))
         face.append(Gtk.Label(label=item.name.split()[0], ellipsize=3, max_width_chars=8,
                               width_chars=8, css_classes=["caption"]))
         button = Gtk.Button(child=face, tooltip_text=f"Call {item.name}",
@@ -194,10 +196,11 @@ class HomePage(Adw.Bin):
         button.connect("clicked", lambda b: self.window.call_person(b, item))
         return button
 
-    def _line(self, name, initials, title, subtitle, icon=""):
+    def _line(self, name, initials, title, subtitle, icon="", photo=None):
         """A row's content, to which buttons can be added."""
         line = Gtk.Box(spacing=12)
-        line.append(Adw.Avatar(size=40, text=name, show_initials=initials))
+        line.append(Adw.Avatar(size=40, text=name, show_initials=initials,
+                               custom_image=photo))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True,
                        valign=Gtk.Align.CENTER)
         text.append(Gtk.Label(label=title, xalign=0, ellipsize=3, css_classes=["heading"]))
@@ -218,8 +221,8 @@ class HomePage(Adw.Bin):
         if reminder:
             missed += f" · Reminder: {reminder_time(reminder['at'], datetime.now())}"
         line = self._line(name, name != h.number, f"{name} ({count})" if count > 1 else name,
-                          missed,
-                          "call-missed-symbolic")
+                          missed, "call-missed-symbolic",
+                          picture(self.app.book, name, h.number))
         buttons = [("object-select-symbolic", "No need to return",
                     lambda *_: self.app.dismiss_missed(h)),
                    ("call-start-symbolic", f"Call {name}", lambda *_: self.app.dial(h.number))]

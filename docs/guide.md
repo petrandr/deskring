@@ -23,6 +23,9 @@ returned yet, and the newest messages and notifications. The check mark takes a 
 off the list. Locking keeps your place: after unlocking, the same page is open and what you
 were typing is still there. Quitting forgets it.
 
+Contacts with a photo on the phone show it, also in calls and messages. Alerts on the desktop
+do not: GNOME saves those to disk.
+
 Favorites are the contacts starred on the phone, plus or minus what you change in Deskring.
 Those changes stay on this computer: over Bluetooth, contacts can only be read.
 The first eight are also under Favorites in the panel icon's menu, to call them from there;
@@ -153,7 +156,7 @@ before removing Deskring.
 
 Preferences > Security sets a passcode. The app then locks when unused, when its
 window is closed and when the screen locks; incoming calls can still be answered.
-Contacts and call history stay in memory and are never written to disk, except the name and
+Contacts, their photos and call history stay in memory and are never written to disk, except the name and
 number kept with a call you record. Favorites come
 from the contacts starred on the phone; for a star changed in Deskring, the last digits of
 the number are saved, without the name. The same goes for a missed call marked as needing no

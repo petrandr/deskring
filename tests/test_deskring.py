@@ -1,3 +1,4 @@
+import base64
 import json
 import math
 import os
@@ -95,6 +96,31 @@ class ContactsTest(unittest.TestCase):
             for i, kind in enumerate(("MISSED", "DIALED")))
         self.assertEqual([(h.direction, h.when) for h in history_from(text)], [
             ("dialed", "2026-12-21T10:15:00"), ("missed", "2026-12-20T10:15:00")])
+
+    def test_photos(self):
+        jpeg = b"\xff\xd8\xff" + bytes(range(256)) * 4
+        coded = base64.b64encode(jpeg).decode()
+        folded = "\r\n ".join(coded[i:i + 74] for i in range(0, len(coded), 74))
+
+        def card(name, tel, photo=""):
+            return f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{name}\r\nTEL:{tel}\r\n{photo}END:VCARD\r\n"
+        found = contacts_from(
+            card("Anna", "99123456", f"PHOTO;ENCODING=B;TYPE=JPEG:{folded}\r\n\r\n")
+            + card("Anna", "99123456") + card("Anna", "22000111")
+            + card("Bob", "22000111") + card("Eva", "99111111", "PHOTO;VALUE=URI:http://a/b\r\n")
+            + card("Zoe", "99222222", "PHOTO;ENCODING=B:R0lGODlh\r\n")
+            + card("Zed", "99333333", "PHOTO;ENCODING=B:abc\r\n"))
+        self.assertEqual([c.name for c in found], ["Anna", "Anna", "Bob", "Eva", "Zed", "Zoe"])
+        self.assertNotIn("xff", repr(found))
+        book = ContactBook()
+        book.set(found, [])
+        self.assertEqual(book.photo_for("Anna", "+35799123456"), jpeg)
+        self.assertEqual(book.photo_for("Anna", "22000111"), jpeg)
+        for name, number in (("Bob", "22000111"), ("Anna", "99111111"), ("Anna", "Anna"),
+                             ("Anna", ""), ("Eva", "99111111"), ("Zoe", "99222222")):
+            self.assertEqual(book.photo_for(name, number), b"")
+        book.set([], [])
+        self.assertEqual(book.photo_for("Anna", "99123456"), b"")
 
     def test_name_lookup(self):
         book = ContactBook()

@@ -36,6 +36,7 @@ from .passcode import Passcode  # noqa: E402
 from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
 from .audio.players import Players  # noqa: E402
 from .phone.phones import Phones  # noqa: E402
+from .ui import pictures  # noqa: E402
 from .ui.preferences import Preferences  # noqa: E402
 from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
@@ -488,6 +489,7 @@ class App(Adw.Application):
         self._forget_messages()
         self.book.set([], [])
         self.window.show_book(self.book)
+        pictures.forget()
         self.clear_missed()
         self._show_status()
 

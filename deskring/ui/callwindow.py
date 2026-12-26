@@ -2,6 +2,7 @@
 from gi.repository import Adw, GLib, Gtk
 
 from ..phone.tracker import OUTGOING
+from .pictures import picture
 
 STATES = {"incoming": "Incoming call", "waiting": "Another call is waiting",
           "dialing": "Calling…", "alerting": "Ringing…", "held": "On hold"}
@@ -94,6 +95,7 @@ class CallWindow(Adw.Window):
                          resizable=False, hide_on_close=True)
         self.add_css_class("call-window")
         self.app = app
+        self._photos = []
         self._shown = None  # each call and its name, to rebuild only on change
         self._timers = []
         self._keys_open = False
@@ -151,9 +153,10 @@ class CallWindow(Adw.Window):
         # The ringing call first: it is the one that needs a decision.
         calls = sorted(calls, key=lambda c: (not c.ringing, c.state == "held"))
         shown = [(c, self.app.display_name(c)) for c in calls]
-        if shown == self._shown:
+        photos = [picture(self.app.book, name, c.number) for c, name in shown]
+        if shown == self._shown and photos == self._photos:
             return
-        self._shown = shown
+        self._shown, self._photos = shown, photos
         self._draw()
         self.show_recording()
         if not calls:
@@ -202,7 +205,8 @@ class CallWindow(Adw.Window):
         if not keys:
             halo = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, margin_bottom=20,
                            css_classes=["halo", *(["ringing"] if call.ringing else [])])
-            halo.append(Adw.Avatar(size=112, text=name, show_initials=name != call.number))
+            halo.append(Adw.Avatar(size=112, text=name, show_initials=name != call.number,
+                                   custom_image=picture(self.app.book, name, call.number)))
             box.append(halo)
         box.append(Gtk.Label(label=name, wrap=True, justify=Gtk.Justification.CENTER, lines=2,
                              ellipsize=3, css_classes=["name"]))
@@ -313,7 +317,8 @@ class CallWindow(Adw.Window):
     def _other_call(self, call, name):
         app = self.app
         box = Gtk.Box(spacing=12, css_classes=["other-call"])
-        box.append(Adw.Avatar(size=40, text=name, show_initials=name != call.number))
+        box.append(Adw.Avatar(size=40, text=name, show_initials=name != call.number,
+                              custom_image=picture(self.app.book, name, call.number)))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True,
                        valign=Gtk.Align.CENTER)
         text.append(Gtk.Label(label=name, xalign=0, ellipsize=3, css_classes=["heading"]))

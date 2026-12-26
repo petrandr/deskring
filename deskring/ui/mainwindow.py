@@ -10,6 +10,7 @@ from .homepage import FAVORITES, HomePage, calls_to_return
 from .lockpage import LockPage
 from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
+from .pictures import picture
 from .radar import Radar
 from ..quiet import MORNING
 from ..edition import NAME
@@ -517,6 +518,7 @@ class MainWindow(Adw.ApplicationWindow):
         row, item = cell.get_child(), cell.get_item()
         row.avatar.set_text(item.name)
         row.avatar.set_show_initials(item.initials)
+        row.avatar.set_custom_image(self.picture(item))
         row.icon.set_from_icon_name(item.icon)
         row.icon.set_visible(bool(item.icon))
         row.icon.set_css_classes(["missed"] if item.missed else ["dim-label"])
@@ -585,7 +587,8 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _card(self, item):
         face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        face.append(Adw.Avatar(size=72, text=item.name, show_initials=True, margin_bottom=8))
+        face.append(Adw.Avatar(size=72, text=item.name, show_initials=True, margin_bottom=8,
+                               custom_image=self.picture(item)))
         face.append(Gtk.Label(label=item.name, ellipsize=3, max_width_chars=14,
                               css_classes=["heading"]))
         face.append(Gtk.Label(label=item.subtitle, ellipsize=3, max_width_chars=16,
@@ -623,6 +626,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.favorites.set_visible_child_name("list" if found else "empty")
         self.home.update()
         self.app.show_tray()
+
+    def picture(self, item):
+        return picture(self.app.book, item.name, *(n for n, _k in item.numbers))
 
     def favorite_people(self):
         """Those that Home and the panel menu have room for."""

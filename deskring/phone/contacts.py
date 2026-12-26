@@ -1,5 +1,6 @@
 """Contacts and call history, read from the phone over Bluetooth (PBAP)."""
-from dataclasses import dataclass
+import base64
+from dataclasses import dataclass, field
 from datetime import datetime
 import os
 import quopri
@@ -12,6 +13,7 @@ from gi.repository import Gio, GLib
 from .errors import error_text
 
 OBEX = "org.bluez.obex"
+MAX_PHOTO = 2_000_000  # bytes; phones send small ones
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,7 @@ class Contact:
     name: str
     number: str
     kind: str = ""
+    photo: bytes = field(default=b"", compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -86,13 +89,21 @@ def clean_number(text):
     return text if digits(text) else ""
 
 
+def photo_from(value):
+    """A JPEG or PNG, which GTK reads by itself. Else b"", also for a link: nothing is fetched."""
+    try:
+        photo = base64.b64decode(value) if len(value) <= MAX_PHOTO * 4 // 3 else b""
+    except ValueError:
+        return b""
+    return photo if photo.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n")) else b""
+
+
 def parse_vcards(text):
-    """Yields {'name', 'tels': [(number, kind)], 'calls': [(direction, when)]}."""
+    """Yields {'name', 'tels': [(number, kind)], 'calls': [(direction, when)], 'photo'}."""
     lines = []
-    for line in text.replace("\r\n", "\n").split("\n"):
-        if line[:1] in (" ", "\t") and lines:
-            lines[-1] += line[1:]
-        elif lines and lines[-1].endswith("=") and "QUOTED-PRINTABLE" in lines[-1].upper():
+    # Long lines are folded. All at once: a photo can have thousands of them.
+    for line in re.sub(r"\n[ \t]", "", text.replace("\r\n", "\n")).split("\n"):
+        if lines and lines[-1].endswith("=") and "QUOTED-PRINTABLE" in lines[-1].upper():
             lines[-1] = lines[-1][:-1] + line
         else:
             lines.append(line)
@@ -108,7 +119,7 @@ def parse_vcards(text):
             value = quopri.decodestring(value.encode()).decode("utf-8", "replace")
         value = value.strip()
         if key == "BEGIN":
-            card = {"name": "", "tels": [], "calls": []}
+            card = {"name": "", "tels": [], "calls": [], "photo": b""}
         elif card is None:
             continue
         elif key == "END":
@@ -124,6 +135,8 @@ def parse_vcards(text):
             kind = next((label for tag, label in (
                 ("CELL", "Mobile"), ("WORK", "Work"), ("HOME", "Home")) if tag in kinds), "")
             card["tels"].append((value, kind))
+        elif key == "PHOTO":
+            card["photo"] = photo_from(value)
         elif key == "X-IRMC-CALL-DATETIME":
             kinds = " ".join(params)
             direction = next((d for d in ("missed", "received", "dialed")
@@ -136,9 +149,13 @@ def parse_vcards(text):
 
 
 def contacts_from(text):
-    found = {Contact(c["name"], number, kind)
-             for c in parse_vcards(text) if c["name"] for number, kind in c["tels"]}
-    return sorted(found, key=lambda c: (c.name.casefold(), c.number))
+    found = {}
+    for card in parse_vcards(text):
+        for number, kind in card["tels"] if card["name"] else ():
+            contact = Contact(card["name"], number, kind, card["photo"])
+            if contact.photo or contact not in found:  # one can be stored twice
+                found[contact] = contact
+    return sorted(found.values(), key=lambda c: (c.name.casefold(), c.number))
 
 
 def history_from(text):
@@ -156,8 +173,10 @@ class ContactBook:
         """starred: the numbers of the contacts starred on the phone"""
         self.contacts, self.history, self.starred = contacts, history, starred
         self._starred = {number_key(n) for n in starred}
-        self._index = {}
+        self._index, self._photos = {}, {}
         for c in contacts:
+            if c.photo:
+                self._photos.setdefault(c.name, c.photo)
             self._index.setdefault(number_key(c.number), []).append(c)
 
     def starred_on_phone(self, numbers):
@@ -174,6 +193,12 @@ class ContactBook:
         matches = [c for c in self._index.get(number_key(number), [])
                    if same_number(c.number, number)]
         return max(matches, key=common).name if matches else ""
+
+    def photo_for(self, name, number):
+        """Only for a number stored under this name: anyone can send a text as "Mum"."""
+        return self._photos.get(name, b"") if name in self._photos and digits(number) and any(
+            c.name == name and same_number(c.number, number)
+            for c in self._index.get(number_key(number), [])) else b""
 
 
 def sync(bus, address, done):

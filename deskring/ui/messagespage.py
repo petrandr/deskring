@@ -5,6 +5,7 @@ from gi.repository import Adw, GLib, Gtk
 
 from ..phone.contacts import clean_number, digits, same_number
 from ..phone.messages import can_reply, conversation_key
+from .pictures import picture
 from .radar import Radar
 from ..words import day_text
 
@@ -44,13 +45,14 @@ def arrange(box, widgets, wanted, build):
 
 
 class ConversationRow(Gtk.ListBoxRow):
-    def __init__(self, conversation, name):
+    def __init__(self, conversation, name, photo=None):
         super().__init__(css_classes=["conversation"])
         self.key = conversation.key
         last = conversation.last
         new = bool(conversation.unread)
         row = Gtk.Box(spacing=12)
-        row.append(Adw.Avatar(size=40, text=name, show_initials=not name[:1] in "+0123456789"))
+        row.append(Adw.Avatar(size=40, text=name, show_initials=not name[:1] in "+0123456789",
+                              custom_image=photo))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True,
                        valign=Gtk.Align.CENTER)
         top, under = Gtk.Box(spacing=8), Gtk.Box(spacing=8)
@@ -104,7 +106,8 @@ class NewMessageDialog(Adw.Dialog):
                                 subtitle=kind if name == number else
                                 " · ".join(t for t in (kind, number) if t))
             row.number = number
-            row.add_prefix(Adw.Avatar(size=32, text=name, show_initials=name != number))
+            row.add_prefix(Adw.Avatar(size=32, text=name, show_initials=name != number,
+                                      custom_image=picture(self.page.app.book, name, number)))
             self.list.append(row)
 
     def _choose(self, number):
@@ -322,7 +325,8 @@ class MessagesPage(Adw.Bin):
                      if wanted in name.casefold() or wanted in c.address.casefold()
                      or any(wanted in m.text.casefold() for m in c.messages)]
         found = found[:CONVERSATIONS]
-        listed = [(c.key, name, c.last, len(c.unread), time_text(c.last.when))
+        listed = [(c.key, name, c.last, len(c.unread), time_text(c.last.when),
+                   picture(self.app.book, name, c.address))
                   for c, name in found]
         if listed != self._listed:
             self._listed = listed
@@ -337,7 +341,7 @@ class MessagesPage(Adw.Bin):
                 if row:
                     self.list.remove(row)
                 else:
-                    row = self._rows[key] = ConversationRow(conversation, name)
+                    row = self._rows[key] = ConversationRow(conversation, name, key[-1])
                 self.list.insert(row, i)
         self._select()
 
