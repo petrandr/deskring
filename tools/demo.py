@@ -41,7 +41,8 @@ def fill(app):
     app.config.update(setup=True)
     app.window.show_home()
     show_phone = app.window.show_phone
-    app.window.show_phone = lambda *_: show_phone("Android phone", True, True)
+    app.window.show_phone = lambda *_: show_phone(
+        "Android phone", True, True, (76, False, True))
     app._show_status()
     history = [("Noah Fischer", "missed", {"minutes": 18}),
                ("Emma Clarke", "received", {"minutes": 47}),

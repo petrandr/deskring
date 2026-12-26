@@ -432,6 +432,22 @@ class TelephonyTest(unittest.TestCase):
         self.assertEqual((found.events[0][0], found.again), ("paired", None))
         found.stop()
 
+    def test_battery(self):
+        bluez, phones = FakeBluez(self.buses[0]), Phones(self.buses[1])
+        self.until(lambda: phones.paired)
+        address = phones.paired[0].address
+        self.assertIsNone(phones.battery(address))
+        bluez.battery(90, new=True, device=BUDS)
+        bluez.battery(40, new=True)
+        self.until(lambda: phones.battery(address) == 40)
+        bluez.battery(20)
+        self.until(lambda: phones.battery(address) == 20)
+        bluez.battery(None)  # its media channel was closed
+        bluez.battery(60, new=True)
+        self.until(lambda: phones.battery(address) != 20)
+        self.assertEqual(phones.battery(address), 60)
+        self.assertIsNone(phones.battery(""))
+
     def test_bluetooth_stuck_on_an_earlier_attempt(self):
         joined, errors = [], []
         bluez = FakeBluez(self.buses[0], on_connect=lambda: joined.append(True))

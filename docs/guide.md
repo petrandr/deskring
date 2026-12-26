@@ -31,6 +31,12 @@ not while Deskring is locked.
 Click the phone's name at the bottom of the sidebar, or Menu > Connection, to see how the
 phone is connected and what was loaded from it.
 
+The phone's battery is shown next to its name. With phone notifications set up, that is the
+exact level and whether the phone is charging. Without them it is a rough one, such as ~40%:
+over Bluetooth, phones tell it in steps of 20. A connected phone only tells it when it changes,
+so Deskring remembers it for up to an hour while closed. If it is not shown after a start, it
+appears when it changes or the phone connects again.
+
 The alarm clock next to a missed call, on Home and Calls, reminds you to call back. The
 reminder goes away by itself once you have spoken; one that came due while Deskring was not
 running is shown at its next start.

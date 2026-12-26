@@ -46,6 +46,11 @@ class OFonoTest(unittest.TestCase):
     def test_the_phone_and_not_the_mobile_modem(self):
         self.assertEqual(self.t.gateways, {PHONE: "02:00:00:00:00:01"})
 
+    def test_battery(self):
+        self.until(lambda: self.t.batteries == {"02:00:00:00:00:01": 80})
+        self.phone.set_battery(1)
+        self.until(lambda: self.t.batteries == {"02:00:00:00:00:01": 20})
+
     def test_answer_and_hang_up(self):
         self.phone.add("+35799123456", "incoming")
         self.states("incoming")

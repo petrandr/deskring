@@ -10,6 +10,8 @@ XML = """<node><interface name='org.ofono.Manager'>
 <method name='Dial'><arg type='s'/><arg type='s'/><arg type='o' direction='out'/></method>
 <method name='SwapCalls'/><method name='HoldAndAnswer'/>
 <method name='SendTones'><arg type='s'/></method></interface>
+<interface name='org.ofono.Handsfree'>
+<method name='GetProperties'><arg type='a{sv}' direction='out'/></method></interface>
 <interface name='org.ofono.VoiceCall'><method name='Answer'/><method name='Hangup'/>
 </interface></node>"""
 
@@ -22,10 +24,12 @@ def _values(**values):
 class FakeOFono:
     def __init__(self, bus):
         self.bus, self.calls, self.regs, self.log = bus, {}, {}, []
-        self.connected, self.n = True, 0
+        self.connected, self.n, self.battery = True, 0, 4
         self.xml = Gio.DBusNodeInfo.new_for_xml(XML)
         self._export("/", "Manager")
         self._export(PHONE, "VoiceCallManager")
+        bus.register_object(PHONE, self.xml.lookup_interface(NAME + ".Handsfree"),
+                            self._method, None, None)
         self.owner = Gio.bus_own_name_on_connection(
             bus, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
 
@@ -38,11 +42,14 @@ class FakeOFono:
 
     def _method(self, _b, _s, path, _i, method, args, invocation):
         if method == "GetModems":
-            here = ["org.ofono.VoiceCallManager"] if self.connected else []
+            here = ["org.ofono.VoiceCallManager", "org.ofono.Handsfree"] if self.connected else []
             return invocation.return_value(GLib.Variant("(a(oa{sv}))", ([
                 ("/sim_0", _values(Type="hardware", Powered=True,
                                    Interfaces=["org.ofono.VoiceCallManager"])),
                 (PHONE, _values(Type="hfp", Powered=self.connected, Interfaces=here))],)))
+        if method == "GetProperties":
+            return invocation.return_value(GLib.Variant("(a{sv})", ({
+                "BatteryChargeLevel": GLib.Variant("y", self.battery)},)))
         if method == "GetCalls":
             return invocation.return_value(GLib.Variant("(a(oa{sv}))", ([
                 (p, _values(LineIdentification=number, State=state))
@@ -62,6 +69,11 @@ class FakeOFono:
             for p, (_n, s) in list(self.calls.items()):
                 self.state(p, swap.get(s, s))
         invocation.return_value(None)
+
+    def set_battery(self, level):
+        self.battery = level
+        self._signal(PHONE, "Handsfree", "PropertyChanged", GLib.Variant(
+            "(sv)", ("BatteryChargeLevel", GLib.Variant("y", level))))
 
     def add(self, number, state):
         self.n += 1

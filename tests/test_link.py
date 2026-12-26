@@ -113,6 +113,15 @@ class LinkTest(unittest.TestCase):
         self.until(lambda: self.link.events)
         self.assertEqual(self.link.events, [("removed", n.id)])
 
+    def test_battery(self):
+        phone = self.pair()
+        self.assertIsNone(self.link.connected.battery)
+        for sent, shown in (((43, True), (43, True)), ((42, False), (42, False)),
+                            ((-1, False), None), ((7, False), (7, False)), (("9", 1), None)):
+            phone.send("kdeconnect.battery", currentCharge=sent[0], isCharging=sent[1],
+                       thresholdEvent=0)
+            self.until(lambda: self.link.connected.battery == shown)
+
     def test_pair_from_phone(self):
         self.link.look(True)
         phone = self.phone()

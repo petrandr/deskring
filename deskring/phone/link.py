@@ -22,6 +22,7 @@ PORTS = range(1716, 1765)
 VERSION = 8
 IDENTITY, PAIR = "kdeconnect.identity", "kdeconnect.pair"
 NOTIFICATION = "kdeconnect.notification"
+BATTERY = "kdeconnect.battery"  # the phone sends it on connecting and at every change
 MAX_UNPAIRED, MAX_PAIRED = 64 * 1024, 4 * 1024 * 1024  # longest line accepted
 MAX_STRANGERS = 10  # connections that are not the paired phone's
 CLOCK_DIFFERENCE = 1800
@@ -149,6 +150,7 @@ class Peer:
     """One connection. It reports to the link only after TLS and the identity check."""
     def __init__(self, link, connection):
         self.link, self.stream = link, connection
+        self.battery = None  # (percentage, whether it is charging)
         self.id = self.name = self.type = self.certificate = ""
         self.address = connection.get_remote_address().get_address().to_string()
         self.ready = self.closed = False
@@ -286,6 +288,7 @@ class PhoneLink(GObject.Object):
         "changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
         "notification": (GObject.SignalFlags.RUN_FIRST, None, (object,)),
         "removed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "battery": (GObject.SignalFlags.RUN_FIRST, None, ()),
         "pairing-failed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
@@ -400,7 +403,7 @@ class PhoneLink(GObject.Object):
     def identity_packet(self, **extra):
         return packet(
             IDENTITY, deviceId=self.id, deviceName=self.name, protocolVersion=VERSION,
-            deviceType="laptop", incomingCapabilities=[NOTIFICATION],
+            deviceType="laptop", incomingCapabilities=[NOTIFICATION, BATTERY],
             outgoingCapabilities=[NOTIFICATION + s for s in (".request", ".reply", ".action")],
             **extra)
 
@@ -539,6 +542,11 @@ class PhoneLink(GObject.Object):
                 self.emit("removed", _text(body, "id"))
             elif _text(body, "id"):
                 self.emit("notification", notification_from(body))
+        elif kind == BATTERY and self.is_paired_with(peer):
+            charge = body.get("currentCharge")
+            known = type(charge) is int and 0 <= charge <= 100
+            peer.battery = (charge, body.get("isCharging") is True) if known else None
+            self.emit("battery")
 
     # Pairing
 

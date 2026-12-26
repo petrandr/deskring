@@ -25,6 +25,7 @@ from deskring.ui.messagespage import arrange  # noqa: E402
 from deskring.quiet import quiet_until, turned  # noqa: E402
 from deskring.reminders import choices, due, settled, time_text  # noqa: E402
 from deskring.phone.tracker import Call  # noqa: E402
+from deskring.words import battery_text  # noqa: E402
 
 
 class ListTest(unittest.TestCase):
@@ -200,6 +201,40 @@ class AwayTest(unittest.TestCase):
             sync.call_args.args[2]([Contact("Anna", "99123456")], [], [], "")
         app.book.set.assert_not_called()
         app.sync_contacts.assert_called_once()  # the phone may be back by now
+
+
+class BatteryTest(unittest.TestCase):
+    def test_the_exact_level_comes_first(self):
+        app = mock.Mock()
+        app.telephony.gateways, app.telephony.batteries = {"/ag1": "00:01"}, {}
+        app.link.connected.battery = (43, True)
+        app.phones.battery.return_value = 40
+        self.assertEqual(App.battery(app), (43, True, True))
+        app.link.connected = None
+        self.assertEqual(App.battery(app), (40, False, False))
+        app.telephony.batteries = {"00:01": 60}
+        self.assertEqual(App.battery(app), (60, False, False))
+        app.telephony.gateways = {}
+        self.assertIsNone(App.battery(app))
+
+    def test_kept_while_deskring_is_closed(self):
+        app = mock.Mock(config=dict(DEFAULTS))
+        app.phones.batteries = {"/dev": 40}
+        app._save = app.config.__setitem__
+        App._keep_batteries(app)
+        for passed, known in ((60, {"/dev": 40}), (4000, {}), (-60, {})):
+            app.phones.batteries = {}
+            with mock.patch("deskring.app.time.time", return_value=time.time() + passed):
+                App._recall_batteries(app)
+            self.assertEqual(app.phones.batteries, known)
+        app.config = dict(DEFAULTS)
+        App._recall_batteries(app)  # the first start
+        self.assertEqual(app.phones.batteries, {})
+
+    def test_text(self):
+        self.assertEqual([battery_text(*a) for a in ((43, True), (40, False), (0, False),
+                                                     (0, True))],
+                         ["43%", "about 40%", "below 20%", "0%"])
 
 
 class NotificationTest(unittest.TestCase):

@@ -53,6 +53,7 @@ SOURCE = "https://github.com/petrandr/deskring"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
+BATTERY_SECONDS = 3600  # how long a level counts while Deskring is closed
 PHONE_SECONDS = 5  # for the phone's own notification of a message to come
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
 DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
@@ -74,6 +75,7 @@ DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # se
             "missed-alerts": [],  # ids, as the desktop keeps them after Deskring quits
             "calls-seen": "",  # the newest call when the calls were last looked at
             "returned": {},  # number -> the missed call that needs no call back
+            "batteries": {},  # the last levels Bluetooth told, and when
             "support": {},  # when to ask for a donation, see support.py
             "favorites": {}}  # number -> starred here, or unstarred although it is on the phone
 SCHEMES = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
@@ -189,6 +191,8 @@ class App(Adw.Application):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._step_aside)
         system = None if self.testing else Gio.bus_get_sync(Gio.BusType.SYSTEM)
         self.phones = Phones(system, self.config["media-sound"])
+        self._recall_batteries()
+        self.connect("shutdown", lambda *_: self.telephony.gateways and self._keep_batteries())
         self.bluetooth = Bluetooth(system)
         self.bluetooth.connect("asked", self._phone_asked)
         self.bluetooth.connect("lost", lambda _b, phone: self.phones.lost(phone))
@@ -213,9 +217,11 @@ class App(Adw.Application):
         self.telephony.connect("asked", lambda _t, what: self.report.note(
             "Started in Deskring" if what == "dial" else "Answered in Deskring"))
         self.phones.connect("changed", self._phones_changed)
+        self.phones.connect("battery", lambda *_: (self._keep_batteries(), self._show_phone()))
         self.messages.connect("changed", lambda *_: self.window.messages.update())
         self.messages.connect("arrived", self._message_arrived)
         self.link.connect("changed", self._link_changed)
+        self.link.connect("battery", lambda *_: self._show_phone())
         self.link.connect("notification", self._notified)
         self.link.connect("removed", lambda _l, key: self._remove_notification(key))
         if DEV:
@@ -504,6 +510,7 @@ class App(Adw.Application):
         if self.config["bluetooth-name"]:  # unless it was changed elsewhere since
             self.bluetooth.rename(self.config["bluetooth-name-before"], lambda *_: None,
                                   only_if=self.config["bluetooth-name"])
+        self.phones.batteries.clear()
         self.config = dict(DEFAULTS)
         try:
             os.unlink(self.config_path)
@@ -1330,6 +1337,26 @@ class App(Adw.Application):
         else:
             self.window.show_status("No phone connected", "Connect phone")
 
+    def _keep_batteries(self):
+        """A phone that stays connected does not tell its level again to a Deskring that was
+        closed and opened."""
+        if self.phones.batteries:
+            self._save("batteries", {"at": time.time(), "levels": self.phones.batteries})
+
+    def _recall_batteries(self):
+        kept = self.config["batteries"]
+        if 0 <= time.time() - kept.get("at", 0) < BATTERY_SECONDS:
+            self.phones.batteries.update(kept["levels"])
+
+    def battery(self):
+        """The phone's (percentage, whether it is charging, whether that is exact), or None."""
+        peer = self.link.connected
+        if peer and peer.battery:
+            return (*peer.battery, True)
+        address = next(iter(self.telephony.gateways.values()), "")
+        level = self.telephony.batteries.get(address, self.phones.battery(address))
+        return None if not address or level is None else (level, False, False)
+
     def _show_phone(self):
         address = next(iter(self.telephony.gateways.values()), "")
         link = self.link
@@ -1337,7 +1364,7 @@ class App(Adw.Application):
                 else self.phones.paired[0].name if self.phones.paired
                 else link.paired["name"] if link.paired else "No phone")
         self.window.show_phone(name, bool(address),
-                               bool(link.connected) if link.paired else None)
+                               bool(link.connected) if link.paired else None, self.battery())
         self.window.show_greeting()  # follows the time of day
         if address:
             self.connecting, self.starting = "", False

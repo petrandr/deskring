@@ -5,7 +5,7 @@ two differ mostly in how the calls are found. oFono notices by itself when the p
 calling profile is connected, which phones.py asks BlueZ for."""
 import re
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from ..audio import pipewire
 from .telephony import Telephony
@@ -13,6 +13,7 @@ from .tracker import Call
 
 NAME = "org.ofono"
 CALLS = NAME + ".VoiceCallManager"
+HANDSFREE = NAME + ".Handsfree"
 
 
 def address_of(path):
@@ -30,6 +31,9 @@ class OFono(Telephony):
             paths = [path for path, p in modems
                      if p.get("Type") == "hfp" and CALLS in p.get("Interfaces", ())]
             calls, left = [], len(paths)
+            for path, p in modems:
+                if path in paths and HANDSFREE in p["Interfaces"]:
+                    self._read_battery(path)
             if not left:
                 return done({}, [])
 
@@ -47,6 +51,19 @@ class OFono(Telephony):
                 self._ask(path, CALLS, "GetCalls",
                           lambda found, gateway=path: got_calls(gateway, found), [])
         self._ask("/", NAME + ".Manager", "GetModems", got_modems, [])
+
+    def _read_battery(self, path):
+        """Apart from the calls, which do not wait for it."""
+        def done(bus, result):
+            try:
+                level = bus.call_finish(result).unpack()[0].get("BatteryChargeLevel")
+            except GLib.Error:
+                return
+            if level is not None and self.batteries.get(address_of(path)) != level * 20:
+                self.batteries[address_of(path)] = level * 20
+                self.emit("changed")
+        self.bus.call(NAME, path, HANDSFREE, "GetProperties", None, None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 5000, None, done)
 
     def _dial(self, number):
         return GLib.Variant("(ss)", (number, ""))  # "": hide the number as the phone does

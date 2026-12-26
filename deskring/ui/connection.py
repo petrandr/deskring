@@ -2,6 +2,7 @@
 from gi.repository import Adw, Gtk
 
 from ..audio import headphones, pipewire
+from ..words import battery_text
 
 
 def many(count, what):
@@ -16,10 +17,10 @@ class ConnectionDialog(Adw.PreferencesDialog):
         self.add(page)
         for title, description, rows in (
                 ("Bluetooth", "For calls, contacts and text messages",
-                 ("Phone", "Status", "Contacts and calls", "Text messages",
+                 ("Phone", "Status", "Battery", "Contacts and calls", "Text messages",
                   "Music and videos", "Calls in headphones", "Phone's address")),
                 ("Wi-Fi", "For the phone's notifications, through KDE Connect and encrypted",
-                 ("Phone", "Status", "Phone's address")),
+                 ("Phone", "Status", "Battery", "Phone's address")),
                 ("This computer", "", ("Bluetooth name", "KDE Connect name"))):
             group = Adw.PreferencesGroup(title=title, description=description)
             page.add(group)
@@ -65,6 +66,11 @@ class ConnectionDialog(Adw.PreferencesDialog):
         self.buttons["Bluetooth"].set_visible(not address and not app.connecting)
         self._set("Bluetooth", "Phone's address", address or (
             paired[0].address if paired else ""))
+        level, charging, exact = app.battery() or (None, False, False)
+        text = "" if level is None else battery_text(level, exact).capitalize()
+        self._set("Bluetooth", "Battery", "" if exact or not text else
+                  f"{text}. The exact level comes with phone notifications")
+        self._set("Wi-Fi", "Battery", text + (", charging" if charging else "") if exact else "")
         book = app.book
         self._set("Bluetooth", "Contacts and calls", "Loading…" if app.syncing else
                   f"{many(len(book.contacts), 'phone number')} and "

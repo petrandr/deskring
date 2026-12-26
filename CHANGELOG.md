@@ -11,6 +11,8 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
   is back. Off unless you choose a time in Preferences > Security.
 - **Lock when the phone disconnects:** with a passcode, Deskring can lock once the phone has been
   gone for a minute. It is in the same place, and off at first.
+- **The phone's battery level** next to its name: exact, and whether it is charging, with phone
+  notifications set up; otherwise roughly, in steps of 20%.
 
 ### Fixed
 

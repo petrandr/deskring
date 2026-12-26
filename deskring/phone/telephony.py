@@ -38,6 +38,7 @@ class Telephony(GObject.Object):
         self.available = False
         self.gateways = {}  # object path -> Bluetooth address
         self.calls = []
+        self.batteries = {}  # Bluetooth address -> percentage, where the service knows it
         self._busy = self._dirty = False
         self._epoch = 0
         self._unanswered, self._tries = False, 0

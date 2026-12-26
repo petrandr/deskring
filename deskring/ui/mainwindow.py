@@ -16,7 +16,7 @@ from ..edition import NAME
 from ..reminders import reminder_menu, time_text
 from .recordingspage import RecordingsPage
 from .setup import SetupPage
-from ..words import day_text
+from ..words import battery_text, day_text
 
 DIRECTIONS = {"missed": ("call-missed-symbolic", "Missed"),
               "received": ("call-incoming-symbolic", "Incoming"),
@@ -233,9 +233,17 @@ class MainWindow(Adw.ApplicationWindow):
         # A click, unlike the arrow keys, leaves the sidebar for the page.
         self.side.connect("row-activated", lambda *_: self._focus_page())
 
-        self.phone_name = Gtk.Label(xalign=0, ellipsize=3, css_classes=["heading"])
+        self.phone_name = Gtk.Label(xalign=0, ellipsize=3, hexpand=True, css_classes=["heading"])
+        self.battery = Gtk.Box(spacing=4, visible=False, css_classes=["caption"])
+        self.battery_icon = Gtk.Image(pixel_size=16)
+        self.battery_label = Gtk.Label(css_classes=["numeric"])
+        self.battery.append(self.battery_icon)
+        self.battery.append(self.battery_label)
+        name = Gtk.Box(spacing=8)
+        name.append(self.phone_name)
+        name.append(self.battery)
         lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
-        lines.append(self.phone_name)
+        lines.append(name)
         self.phone_states = {}
         for key in ("calls", "notifications"):
             line = Gtk.Box(spacing=8)
@@ -761,8 +769,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.banner.set_button_label(button)
         self.banner.set_revealed(bool(text))
 
-    def show_phone(self, name, calls, notifications):
-        """notifications is None when they were never set up."""
+    def show_phone(self, name, calls, notifications, battery=None):
+        """notifications is None when they were never set up, and battery when not known."""
         self.phone_name.set_label(name)
         for key, on, text in (
                 ("calls", calls, "Calls ready" if calls else "Calls not connected"),
@@ -772,6 +780,18 @@ class MainWindow(Adw.ApplicationWindow):
             dot, label = self.phone_states[key]
             dot.set_css_classes(["dot", "on"] if on else ["dot"])
             label.set_label(text)
+        self.battery.set_visible(battery is not None)
+        if battery:
+            level, charging, exact = battery
+            self.battery_icon.set_from_icon_name(
+                f"battery-level-{level // 10 * 10}" + (
+                    "" if not charging else "-charged" if level == 100 else "-charging")
+                + "-symbolic")
+            self.battery_label.set_label(battery_text(level, exact, "~").replace("below ", "<"))
+            self.battery.set_tooltip_text(f"Phone battery: {battery_text(level, exact)}"
+                                          + (", charging" if charging else ""))
+            self.battery.set_css_classes(
+                ["caption", "error"] if level <= 20 and not charging else ["caption"])
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, use_markup=False))

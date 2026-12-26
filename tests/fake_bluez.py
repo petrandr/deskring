@@ -76,6 +76,22 @@ class FakeBluez:
                                          "Device": GLib.Variant("o", device)}}
         return GLib.Variant("(a{oa{sa{sv}}})", (objects,))
 
+    def battery(self, level, new=False, device=PHONE):
+        """As PipeWire announces it. None: the phone left."""
+        path, name = "/org/freedesktop/pipewire/battery", "org.bluez.BatteryProvider1"
+        own, objects = path + device, "org.freedesktop.DBus.ObjectManager"
+        values = {"Percentage": GLib.Variant("y", level or 0), "Device": GLib.Variant("o", device)}
+        if level is None:
+            self.bus.emit_signal(None, path, objects, "InterfacesRemoved",
+                                 GLib.Variant("(oas)", (own, [name])))
+        elif new:
+            self.bus.emit_signal(None, path, objects, "InterfacesAdded",
+                                 GLib.Variant("(oa{sa{sv}})", (own, {name: values})))
+        else:
+            self.bus.emit_signal(None, own, "org.freedesktop.DBus.Properties",
+                                 "PropertiesChanged", GLib.Variant("(sa{sv}as)", (
+                                     name, values, [])))
+
     def open_media(self, device, number=0):
         self.media[f"{device}/fd{number}"] = device
         self.changed()

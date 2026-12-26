@@ -15,6 +15,7 @@ CALLS_PROFILE = "0000111f-0000-1000-8000-00805f9b34fb"  # Handsfree Audio Gatewa
 MEDIA_PROFILE = "0000110a-0000-1000-8000-00805f9b34fb"  # Audio Source: the phone's side
 MEDIA_CHANNEL = "0000110b-0000-1000-8000-00805f9b34fb"  # Audio Sink: this computer's side
 TRANSPORT = "org.bluez.MediaTransport1"
+BATTERY = "org.bluez.BatteryProvider1"
 KEY_MISSING = "key-missing"  # in BlueZ's error when the phone has removed the pairing
 BUSY = "br-connection-busy"  # BlueZ has not finished an earlier attempt
 BUSY_SECONDS = 30  # real attempts to reach an absent phone end well before
@@ -32,7 +33,8 @@ class Phone:
 
 
 class Phones(GObject.Object):
-    __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
+    __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
+                    "battery": (GObject.SignalFlags.RUN_FIRST, None, ())}
 
     def __init__(self, bus, media=False):
         """media: whether the phone may play its music and videos here"""
@@ -44,15 +46,40 @@ class Phones(GObject.Object):
         self.paired = []
         self._pending = 0
         self._connecting = {}  # path -> who wants to know of a failure
+        self.batteries = {}  # device path -> percentage
         if bus:
             for signal in ("InterfacesAdded", "InterfacesRemoved", "PropertiesChanged"):
                 bus.signal_subscribe(BLUEZ, None, signal, None, None,
                                      Gio.DBusSignalFlags.NONE, self._on_signal)
+            # What PipeWire tells BlueZ. It takes that back as soon as the media channel is
+            # closed (see _close_media), with the calls still connected: BlueZ's own Battery1
+            # is gone by then, and here its going is not listened to.
+            for signal, interface in (
+                    ("InterfacesAdded", "org.freedesktop.DBus.ObjectManager"),
+                    ("PropertiesChanged", "org.freedesktop.DBus.Properties")):
+                bus.signal_subscribe(None, interface, signal, None,
+                                     BATTERY if signal == "PropertiesChanged" else None,
+                                     Gio.DBusSignalFlags.NONE, self._on_battery)
             self.refresh()
 
     def _on_signal(self, *_):
         if not self._pending:  # scanning produces bursts of signals
             self._pending = GLib.timeout_add(500, self._refresh_later)
+
+    def _on_battery(self, _bus, _sender, _path, _interface, signal, args):
+        values = args.unpack()[1]
+        if signal == "InterfacesAdded":
+            values = values.get(BATTERY, {})
+        device, percentage = values.get("Device"), values.get("Percentage")
+        if device and isinstance(percentage, int):
+            self.batteries[device] = min(percentage, 100)
+            self.emit("battery")
+
+    def battery(self, address):
+        """In steps of 20, or None: not known until the phone connects or it changes. Of a phone
+        that left, it is the last one."""
+        return next((self.batteries.get(p.path) for p in self.paired if p.address == address),
+                    None)
 
     def _refresh_later(self):
         self._pending = 0
