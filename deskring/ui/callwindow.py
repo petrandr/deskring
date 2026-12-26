@@ -1,7 +1,7 @@
 """The small window shown while the phone is ringing or in a call."""
 from gi.repository import Adw, GLib, Gtk
 
-from .tracker import OUTGOING
+from ..phone.tracker import OUTGOING
 
 STATES = {"incoming": "Incoming call", "waiting": "Another call is waiting",
           "dialing": "Calling…", "alerting": "Ringing…", "held": "On hold"}

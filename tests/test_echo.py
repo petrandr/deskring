@@ -8,8 +8,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import App  # noqa: E402
-from deskring.echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller, config  # noqa: E402
-from deskring.pipewire import read  # noqa: E402
+from deskring.audio.echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller, config  # noqa: E402
+from deskring.audio.pipewire import read  # noqa: E402
 
 
 def objects(cleaning):
@@ -35,8 +35,8 @@ class EchoTest(unittest.TestCase):
         self.app = mock.Mock(
             testing=False, routed={}, recorded=None,
             config={"speaker": "", "microphone": "", "echo-cancel": True} | chosen)
-        with mock.patch("deskring.pipewire.dump", lambda: objects(cleaning)), \
-                mock.patch("deskring.pipewire.route", return_value=True):
+        with mock.patch("deskring.audio.pipewire.dump", lambda: objects(cleaning)), \
+                mock.patch("deskring.audio.pipewire.route", return_value=True):
             App._follow_audio(self.app)
         return self.app.routed
 
@@ -60,8 +60,8 @@ class EchoTest(unittest.TestCase):
 
     def test_process(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch("deskring.echo.GLib.get_user_runtime_dir", lambda: folder), \
-                mock.patch("deskring.echo.subprocess.Popen") as start:
+                mock.patch("deskring.audio.echo.GLib.get_user_runtime_dir", lambda: folder), \
+                mock.patch("deskring.audio.echo.subprocess.Popen") as start:
             start.return_value.poll.return_value = None
             echo = EchoCanceller()
             self.assertTrue(echo.ensure("mic", "speaker") and echo.ensure("mic", "speaker"))

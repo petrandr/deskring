@@ -4,7 +4,7 @@ import threading
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from .compat import spinner
-from .report import about, compose, logs, private_words
+from ..report import about, compose, logs, private_words
 
 
 class ReportDialog(Adw.Dialog):

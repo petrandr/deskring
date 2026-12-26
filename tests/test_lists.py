@@ -17,14 +17,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import App, DEFAULTS  # noqa: E402
 from deskring.away import Absence  # noqa: E402
-from deskring.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
-from deskring.homepage import calls_to_return, headline  # noqa: E402
-from deskring.mainwindow import call_items, contact_items  # noqa: E402
-from deskring.messages import Message  # noqa: E402
-from deskring.messagespage import arrange  # noqa: E402
+from deskring.phone.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
+from deskring.ui.homepage import calls_to_return, headline  # noqa: E402
+from deskring.ui.mainwindow import call_items, contact_items  # noqa: E402
+from deskring.phone.messages import Message  # noqa: E402
+from deskring.ui.messagespage import arrange  # noqa: E402
 from deskring.quiet import quiet_until, turned  # noqa: E402
 from deskring.reminders import choices, due, settled, time_text  # noqa: E402
-from deskring.tracker import Call  # noqa: E402
+from deskring.phone.tracker import Call  # noqa: E402
 
 
 class ListTest(unittest.TestCase):

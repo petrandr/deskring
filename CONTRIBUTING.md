@@ -77,18 +77,21 @@ They end up in `dist/`. The first is for Ubuntu 26.04 and Debian 13, the second 
 
 | Path | What it does |
 |---|---|
-| `deskring/app.py` | The application: brings everything below together |
-| `deskring/mainwindow.py`, `homepage.py`, `messagespage.py`, `notifications.py`, `recordingspage.py` | The main window and its pages |
-| `deskring/callwindow.py`, `setup.py`, `preferences.py`, `connection.py`, `lockpage.py` | The other windows |
+| `deskring/` | The app. `app.py` brings everything together; the other files here belong to no single folder below, such as the passcode, reminders and the problem report's contents |
 | `deskring/edition.py` | Deskring or Deskring Dev, and switching between them |
-| `deskring/telephony.py` | Calls, through PipeWire's `org.pipewire.Telephony` |
-| `deskring/ofono.py`, `compat.py` | What Ubuntu 24.04 needs instead: calls through oFono, and stand-ins for newer GTK |
-| `deskring/bluetooth.py`, `phones.py` | Finding, pairing and connecting the phone (BlueZ) |
-| `deskring/contacts.py`, `messages.py` | Contacts, call history and SMS over Bluetooth (obexd) |
-| `deskring/link.py` | Notifications: KDE Connect's protocol |
-| `deskring/pipewire.py`, `echo.py`, `recording.py`, `headphones.py` | Sound during calls |
-| `deskring/report.py`, `reportwindow.py` | The problem report |
-| `deskring/tray.py` | The panel icon |
+| **`deskring/ui/`** | **What you see** |
+| `mainwindow.py`, `homepage.py`, `messagespage.py`, `notifications.py`, `recordingspage.py` | The main window and its pages |
+| `callwindow.py`, `setup.py`, `preferences.py`, `connect.py`, `connection.py`, `lockpage.py`, `reportwindow.py` | The other windows and dialogs |
+| `tray.py` | The panel icon |
+| `compat.py` | Stand-ins for newer GTK on Ubuntu 24.04 |
+| **`deskring/phone/`** | **Talking to the phone** |
+| `telephony.py`, `ofono.py`, `tracker.py` | Calls, through PipeWire's `org.pipewire.Telephony`, or through oFono on Ubuntu 24.04 |
+| `bluetooth.py`, `phones.py` | Finding, pairing and connecting the phone (BlueZ) |
+| `contacts.py`, `messages.py` | Contacts, call history and SMS over Bluetooth (obexd) |
+| `link.py` | Notifications: KDE Connect's protocol |
+| **`deskring/audio/`** | **Sound on this computer** |
+| `pipewire.py`, `echo.py`, `headphones.py`, `recording.py` | Sound during calls, and recording them |
+| `sound.py`, `sounds.py`, `players.py` | Ringtone, message sound, and pausing music during calls |
 | `data/` | The icon, stylesheet, app grid entry and sounds (made by `tools/make_sounds.py`) |
 | `packaging/` | The packages; `files.sh` is what they share, `24.04/` has the oFono settings |
 | `tests/` | Tests, and stand-ins for the phone (`fake_*.py`) |

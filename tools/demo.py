@@ -20,9 +20,9 @@ if sys.argv[1:]:
 from datetime import datetime, timedelta  # noqa: E402
 
 from deskring.app import App  # noqa: E402
-from deskring.contacts import Contact, HistoryEntry  # noqa: E402
-from deskring.link import Notification  # noqa: E402
-from deskring.messages import Message  # noqa: E402
+from deskring.phone.contacts import Contact, HistoryEntry  # noqa: E402
+from deskring.phone.link import Notification  # noqa: E402
+from deskring.phone.messages import Message  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
 from gi.repository import Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
 

@@ -4,11 +4,11 @@ from datetime import date, datetime, timedelta
 from gi.repository import Adw, Gtk
 
 from .compat import wrap_box
-from .contacts import number_key
-from .messages import can_reply, conversation_key
+from ..phone.contacts import number_key
+from ..phone.messages import can_reply, conversation_key
 from .messagespage import ConversationRow, time_text
 from .radar import Radar
-from .reminders import reminder_menu, time_text as reminder_time
+from ..reminders import reminder_menu, time_text as reminder_time
 
 DAYS = 7  # a missed call is worth returning this long
 FAVORITES, CALLS, MESSAGES, NOTIFICATIONS = 8, 4, 3, 3

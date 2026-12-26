@@ -8,8 +8,8 @@ import unittest
 import wave
 from unittest import mock
 
-from deskring import sounds
-from deskring.sound import Sound
+from deskring.audio import sounds
+from deskring.audio.sound import Sound
 
 
 class SoundsTest(unittest.TestCase):
@@ -17,7 +17,7 @@ class SoundsTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = pathlib.Path(folder.name)
-        patch = mock.patch("deskring.sounds.GLib.get_user_data_dir", lambda: folder.name)
+        patch = mock.patch("deskring.audio.sounds.GLib.get_user_data_dir", lambda: folder.name)
         patch.start()
         self.addCleanup(patch.stop)
 

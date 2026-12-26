@@ -1,7 +1,7 @@
 """The page shown instead of the app while it is locked."""
 from gi.repository import Adw, GLib, Gtk
 
-from .edition import ICON, NAME
+from ..edition import ICON, NAME
 
 
 class LockPage(Adw.Bin):

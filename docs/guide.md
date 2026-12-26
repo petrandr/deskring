@@ -64,7 +64,7 @@ Connection > Calls in headphones. A second Bluetooth adapter for the headphones 
 
 The speakers' sound reaches the microphone, so the other person would hear themselves.
 During calls Deskring runs PipeWire's echo canceller between the microphone and the call
-(`deskring/echo.py`). Preferences > Echo cancellation turns it off.
+(`deskring/audio/echo.py`). Preferences > Echo cancellation turns it off.
 
 ### Ringtone and message sound
 

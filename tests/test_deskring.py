@@ -15,17 +15,17 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_bluez import BUDS, PHONE, FakeBluez  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
-from deskring.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
-from deskring.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
-                                HistoryEntry, contacts_from, history_from, number_key,
-                                same_number)
-from deskring import pipewire  # noqa: E402
+from deskring.phone.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
+from deskring.phone.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
+                                     HistoryEntry, contacts_from, history_from, number_key,
+                                     same_number)
+from deskring.audio import pipewire  # noqa: E402
 from deskring.passcode import Passcode  # noqa: E402
-from deskring.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
-from deskring.pipewire import Device, read  # noqa: E402
-from deskring.sound import RATE, TONES, is_silent, tone  # noqa: E402
-from deskring.telephony import Telephony  # noqa: E402
-from deskring.tracker import Call, CallTracker  # noqa: E402
+from deskring.phone.phones import CALLS_PROFILE, MEDIA_PROFILE, Phones  # noqa: E402
+from deskring.audio.pipewire import Device, read  # noqa: E402
+from deskring.audio.sound import RATE, TONES, is_silent, tone  # noqa: E402
+from deskring.phone.telephony import Telephony  # noqa: E402
+from deskring.phone.tracker import Call, CallTracker  # noqa: E402
 
 
 def call(state, path="/ag1/call1"):
@@ -161,8 +161,8 @@ class MicrophoneRuleTest(unittest.TestCase):
             return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
                 "node.name": name, "media.class": "Audio/Source"}}}
         with tempfile.TemporaryDirectory() as folder, mock.patch(
-                "deskring.pipewire.dump", return_value=[]) as dump, mock.patch(
-                "deskring.pipewire.version", return_value=(1, 6)):
+                "deskring.audio.pipewire.dump", return_value=[]) as dump, mock.patch(
+                "deskring.audio.pipewire.version", return_value=(1, 6)):
             self.assertEqual(pipewire.set_up_microphone(folder), "")
             self.assertEqual(os.listdir(folder), [])  # try again next time
             dump.return_value = [node(1, "bluez_input.x"), node(2, "alsa_input.pci")]
@@ -178,7 +178,7 @@ class MicrophoneRuleTest(unittest.TestCase):
                     {"key": "default.audio.source", "value": {"name": "alsa_input.usb"}}]}]
             self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.usb")
             dump.return_value = dump.return_value[:2]
-            with mock.patch("deskring.pipewire.version", return_value=(1, 0)):
+            with mock.patch("deskring.audio.pipewire.version", return_value=(1, 0)):
                 self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
             with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-deskring.lua")) as f:
                 self.assertIn('["target.object"] = "alsa_input.pci"', f.read())
@@ -440,8 +440,8 @@ class TelephonyTest(unittest.TestCase):
 
         def connect(seconds, on_ask=lambda: None):
             bluez.asked.clear(), joined.clear(), errors.clear()
-            with mock.patch("deskring.phones.BUSY_SECONDS", seconds), mock.patch(
-                    "deskring.phones.BUSY_PAUSE", 0.02), mock.patch("sys.stderr"):
+            with mock.patch("deskring.phone.phones.BUSY_SECONDS", seconds), mock.patch(
+                    "deskring.phone.phones.BUSY_PAUSE", 0.02), mock.patch("sys.stderr"):
                 phones.connect_phone(phones.paired[0], errors.append)
 
                 def over():
@@ -555,8 +555,8 @@ class TelephonyTest(unittest.TestCase):
     def test_a_service_that_does_not_answer(self):
         self.phone.add("1111", "incoming")
         self.states("incoming")
-        with mock.patch("deskring.telephony.TIMEOUT", 100), mock.patch(
-                "deskring.telephony.AGAIN", 50):
+        with mock.patch("deskring.phone.telephony.TIMEOUT", 100), mock.patch(
+                "deskring.phone.telephony.AGAIN", 50):
             self.phone.silent = 2
             seen = []
             self.t.connect("changed", lambda t: seen.append(len(t.calls)))

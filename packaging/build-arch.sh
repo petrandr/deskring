@@ -12,6 +12,6 @@ top=$(mktemp -d)
 mkdir -p "$top/out" dist
 sed "s/^pkgver=.*/pkgver=$version/" packaging/arch/PKGBUILD > "$top/PKGBUILD"
 tar -czf "$top/deskring-$version.tar.gz" --transform "s,^,deskring-$version/," \
-    deskring/*.py data deskring.sh packaging README.md
+    --exclude=__pycache__ deskring data deskring.sh packaging README.md
 (cd "$top" && PKGDEST=$top/out makepkg --nodeps)
 cp "$top"/out/*.pkg.tar.* dist/

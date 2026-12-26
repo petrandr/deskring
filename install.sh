@@ -39,7 +39,7 @@ StartupWMClass=$id
 END
 update-desktop-database "$apps" 2>/dev/null || true
 
-mic=$(cd "$here" && /usr/bin/python3 -m deskring.pipewire "$config")
+mic=$(cd "$here" && /usr/bin/python3 -m deskring.audio.pipewire "$config")
 if [ -n "$mic" ]; then
     echo "Calls will use the microphone $mic."
     echo "Log out and in, or run: systemctl --user restart wireplumber"

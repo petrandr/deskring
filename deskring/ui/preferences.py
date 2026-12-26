@@ -1,8 +1,8 @@
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
-from . import sounds
-from .away import CLEAR_AFTER
-from .edition import DEV, NAME, OTHER_NAME
+from ..audio import sounds
+from ..away import CLEAR_AFTER
+from ..edition import DEV, NAME, OTHER_NAME
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))

@@ -16,10 +16,10 @@ import time
 
 from gi.repository import GLib
 
-from . import pipewire
-from .echo import CLEANED
-from .headphones import chip_id
-from .recording import PIPE_BYTES, node_name, pw_record
+from .audio import pipewire
+from .audio.echo import CLEANED
+from .audio.headphones import chip_id
+from .audio.recording import PIPE_BYTES, node_name, pw_record
 
 VOICE, MICROPHONE = "report-voice", "report-microphone"
 LOUD = 300    # of 32768: more than the noise of an empty line

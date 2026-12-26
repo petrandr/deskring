@@ -5,18 +5,18 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 from .callwindow import keypad
 from .compat import choice, spinner
-from .contacts import clean_number, digits, number_key
+from ..phone.contacts import clean_number, digits, number_key
 from .homepage import FAVORITES, HomePage, calls_to_return
 from .lockpage import LockPage
 from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
 from .radar import Radar
-from .quiet import MORNING
-from .edition import NAME
-from .reminders import reminder_menu, time_text
+from ..quiet import MORNING
+from ..edition import NAME
+from ..reminders import reminder_menu, time_text
 from .recordingspage import RecordingsPage
 from .setup import SetupPage
-from .words import day_text
+from ..words import day_text
 
 DIRECTIONS = {"missed": ("call-missed-symbolic", "Missed"),
               "received": ("call-incoming-symbolic", "Incoming"),

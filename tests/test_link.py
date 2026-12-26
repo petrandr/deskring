@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_kdeconnect import FakeKdeConnect  # noqa: E402
-from deskring.link import PhoneLink, notification_from, parse, verification_key  # noqa: E402
+from deskring.phone.link import PhoneLink, notification_from, parse, verification_key  # noqa: E402
 
 
 def free_udp_port():

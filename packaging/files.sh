@@ -5,7 +5,9 @@ root=$(readlink -f "${1:?usage: packaging/files.sh ROOT}")
 cd "$(dirname "$(readlink -f "$0")")/.."
 id=io.github.petrandr.Deskring
 app=$root/usr/share/deskring
-install -Dm644 -t "$app/deskring" deskring/*.py
+for folder in deskring deskring/ui deskring/phone deskring/audio; do
+    install -Dm644 -t "$app/$folder" "$folder"/*.py
+done
 install -Dm644 -t "$app/data" data/icon.svg data/style.css
 install -Dm644 -t "$app/data/sounds" data/sounds/*.oga
 install -Dm755 -t "$app" deskring.sh

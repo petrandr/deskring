@@ -21,9 +21,9 @@ os.environ.update(XDG_CONFIG_HOME=_home.name + "/config", XDG_DATA_HOME=_home.na
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import App  # noqa: E402
-from deskring.pipewire import recording_links  # noqa: E402
-from deskring.recording import RATE, Mixer, Recorder, Recordings, gst  # noqa: E402
-from deskring.tracker import Call  # noqa: E402
+from deskring.audio.pipewire import recording_links  # noqa: E402
+from deskring.audio.recording import RATE, Mixer, Recorder, Recordings, gst  # noqa: E402
+from deskring.phone.tracker import Call  # noqa: E402
 
 # Writes a tone as pw-record would, in real time.
 TONE = """import array, math, sys, time

@@ -15,38 +15,38 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .away import LOCK_SECONDS, Absence  # noqa: E402
-from .bluetooth import Bluetooth  # noqa: E402
-from .callwindow import CallWindow  # noqa: E402
-from .compat import icon_theme, load_style  # noqa: E402
-from .connect import ConnectPanel, PanelDialog  # noqa: E402
-from .connection import ConnectionDialog  # noqa: E402
-from .contacts import (ContactBook, HistoryEntry, clean_number, digits,  # noqa: E402
-                       number_key, sync)
-from .homepage import DAYS  # noqa: E402
-from .link import PhoneLink  # noqa: E402
-from .mainwindow import MainWindow  # noqa: E402
-from .notifications import PairPanel  # noqa: E402
-from . import headphones, pipewire  # noqa: E402
+from .phone.bluetooth import Bluetooth  # noqa: E402
+from .ui.callwindow import CallWindow  # noqa: E402
+from .ui.compat import icon_theme, load_style  # noqa: E402
+from .ui.connect import ConnectPanel, PanelDialog  # noqa: E402
+from .ui.connection import ConnectionDialog  # noqa: E402
+from .phone.contacts import (ContactBook, HistoryEntry, clean_number, digits,  # noqa: E402
+                             number_key, sync)
+from .ui.homepage import DAYS  # noqa: E402
+from .phone.link import PhoneLink  # noqa: E402
+from .ui.mainwindow import MainWindow  # noqa: E402
+from .ui.notifications import PairPanel  # noqa: E402
+from .audio import headphones, pipewire  # noqa: E402
 from .edition import (APP_ID, DEV, FOLDER, HERE, ICON, LAUNCHER, NAME,  # noqa: E402
                       OTHER_ID, STARTING, ask_to_quit, bring_back, take_over)
-from .echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
+from .audio.echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .formerly import move_over  # noqa: E402
-from .ofono import phone_service  # noqa: E402
+from .phone.ofono import phone_service  # noqa: E402
 from .passcode import Passcode  # noqa: E402
-from .messages import Messages, can_reply, conversation_key  # noqa: E402
-from .players import Players  # noqa: E402
-from .phones import Phones  # noqa: E402
-from .preferences import Preferences  # noqa: E402
+from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
+from .audio.players import Players  # noqa: E402
+from .phone.phones import Phones  # noqa: E402
+from .ui.preferences import Preferences  # noqa: E402
 from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
-from .recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
+from .audio.recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
 from .report import Reporter, app_version  # noqa: E402
-from .reportwindow import ReportDialog  # noqa: E402
-from . import sounds  # noqa: E402
-from .sound import Sound  # noqa: E402
+from .ui.reportwindow import ReportDialog  # noqa: E402
+from .audio import sounds  # noqa: E402
+from .audio.sound import Sound  # noqa: E402
 from .support import Talks, counted, is_time  # noqa: E402
-from .tracker import CallTracker  # noqa: E402
-from .tray import Tray  # noqa: E402
+from .phone.tracker import CallTracker  # noqa: E402
+from .ui.tray import Tray  # noqa: E402
 
 DONATIONS = "https://ko-fi.com/petrosandreou"
 SOURCE = "https://github.com/petrandr/deskring"

@@ -1,5 +1,5 @@
 """Speakers, microphones and the phone's audio streams, from PipeWire's object list.
-`python3 -m deskring.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
+`python3 -m deskring.audio.pipewire CONFIG_DIR` sets up the microphone, for install.sh."""
 from collections import Counter
 from dataclasses import dataclass, field
 import functools

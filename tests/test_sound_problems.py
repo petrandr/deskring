@@ -7,8 +7,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import AWAY_SECONDS, App  # noqa: E402
-from deskring.pipewire import read  # noqa: E402
-from deskring.tracker import Call  # noqa: E402
+from deskring.audio.pipewire import read  # noqa: E402
+from deskring.phone.tracker import Call  # noqa: E402
 
 PHONE = {"api.bluez5.profile": "headset-audio-gateway"}
 MIC, USB, BUDS = "alsa_input.a", "alsa_input.usb", "bluez_input.buds"
@@ -48,8 +48,8 @@ class SoundProblemsTest(unittest.TestCase):
     def follow(self, found, state="active"):
         """Returns what the call window warns about, or ""."""
         self.app.telephony.calls = [Call("/1", "/", state=state)]
-        with mock.patch("deskring.pipewire.dump", lambda: found), \
-                mock.patch("deskring.pipewire.route", return_value=True), \
+        with mock.patch("deskring.audio.pipewire.dump", lambda: found), \
+                mock.patch("deskring.audio.pipewire.route", return_value=True), \
                 mock.patch("deskring.app.time.monotonic", lambda: self.now):
             App._follow_audio(self.app)
         return self.app.call_window.show_warning.call_args[0][0]

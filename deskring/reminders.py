@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from gi.repository import GLib, Gtk
 
-from .contacts import number_key
+from .phone.contacts import number_key
 from .words import day_text
 
 SOON = 30  # minutes, for the button on an alert

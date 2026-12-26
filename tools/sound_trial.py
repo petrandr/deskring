@@ -30,12 +30,12 @@ def check(good, text):
 class Test:
     def __init__(self):
         from gi.repository import Gio, GLib
-        from deskring import pipewire
-        from deskring.echo import EchoCanceller
-        from deskring.ofono import OFono, phone_service
-        from deskring.phones import Phones
-        from deskring.recording import Recorder
-        from deskring.sound import Sound
+        from deskring.audio import pipewire
+        from deskring.audio.echo import EchoCanceller
+        from deskring.phone.ofono import OFono, phone_service
+        from deskring.phone.phones import Phones
+        from deskring.audio.recording import Recorder
+        from deskring.audio.sound import Sound
         self.pipewire, self.context = pipewire, GLib.MainContext.default()
         self.config_dir = GLib.get_user_config_dir()
         system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
@@ -88,8 +88,8 @@ class Test:
     # What App._follow_audio does once a second
 
     def follow(self):
-        from deskring.echo import CLEANED, MICROPHONE, SPEAKER
-        from deskring.recording import node_name
+        from deskring.audio.echo import CLEANED, MICROPHONE, SPEAKER
+        from deskring.audio.recording import node_name
         objects = self.pipewire.dump()
         audio = self.audio = self.pipewire.read(objects)
         microphone = audio.default_microphone
@@ -113,7 +113,7 @@ class Test:
 
     def cleaned(self):
         """Whether the call takes its microphone from the echo canceller."""
-        from deskring.echo import CLEANED
+        from deskring.audio.echo import CLEANED
         objects = self.pipewire.dump()
         audio = self.pipewire.read(objects)
         return any(o.get("type", "").endswith(":Link")

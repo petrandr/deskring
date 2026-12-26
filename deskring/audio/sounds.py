@@ -5,7 +5,7 @@ import wave
 
 from gi.repository import GLib
 
-from .edition import FOLDER, HERE
+from ..edition import FOLDER, HERE
 from .recording import gst
 
 OWN = "own"

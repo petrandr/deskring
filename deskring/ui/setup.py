@@ -3,9 +3,9 @@ from gi.repository import Adw, GLib, Gtk
 
 from .compat import wrap_box
 from .connect import ConnectPanel
-from .edition import DEV, NAME
+from ..edition import DEV, NAME
 from .notifications import PairPanel
-from .passcode import MIN_LENGTH
+from ..passcode import MIN_LENGTH
 from .radar import Radar
 
 APPEARANCES = (("light", "Light"), ("dark", "Dark"), ("system", "Same as system"))

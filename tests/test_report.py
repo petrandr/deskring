@@ -9,9 +9,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring import report  # noqa: E402
-from deskring.pipewire import read  # noqa: E402
+from deskring.audio.pipewire import read  # noqa: E402
 from deskring.report import MICROPHONE, VOICE, Reporter, clean, compose  # noqa: E402
-from deskring.tracker import Call  # noqa: E402
+from deskring.phone.tracker import Call  # noqa: E402
 
 PHONE = {"api.bluez5.profile": "headset-audio-gateway", "api.bluez5.codec": "msbc"}
 

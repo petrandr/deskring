@@ -1,7 +1,7 @@
 """The window that tells how the phone is connected and what came from it."""
 from gi.repository import Adw, Gtk
 
-from . import headphones, pipewire
+from ..audio import headphones, pipewire
 
 
 def many(count, what):

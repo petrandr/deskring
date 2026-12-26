@@ -11,8 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 from fake_obex import FakeObex  # noqa: E402
-from deskring.messages import (Message, Messages, bmessage, can_reply,  # noqa: E402
-                                conversation_key, conversations_from, text_of)
+from deskring.phone.messages import (Message, Messages, bmessage, can_reply,  # noqa: E402
+                                     conversation_key, conversations_from, text_of)
 
 
 class FormatTest(unittest.TestCase):
@@ -46,7 +46,7 @@ class MessagesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        patch = mock.patch("deskring.messages.GLib.get_user_runtime_dir", lambda: self.folder)
+        patch = mock.patch("deskring.phone.messages.GLib.get_user_runtime_dir", lambda: self.folder)
         patch.start()
         self.addCleanup(patch.stop)
         bus = Gio.TestDBus()
@@ -244,7 +244,7 @@ class MessagesTest(unittest.TestCase):
     def test_a_message_without_a_time_hides_no_others(self):
         self.open()
         before = set(self.messages.found)
-        with mock.patch("deskring.messages.LATER", 2):
+        with mock.patch("deskring.phone.messages.LATER", 2):
             self.obex.add("inbox", "99123456", "Odd", "", read=False)
             self.obex.messages[list(self.obex.messages)[-1]][4] = "9"  # listed first
             self.messages.refresh()

@@ -7,7 +7,7 @@ import re
 
 from gi.repository import GLib
 
-from . import pipewire
+from ..audio import pipewire
 from .telephony import Telephony
 from .tracker import Call
 

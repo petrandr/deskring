@@ -2,8 +2,8 @@
 from gi.repository import Gio, GLib
 
 from own_name import own_name
-from deskring.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
-                              MEDIA_PROFILE, TRANSPORT)
+from deskring.phone.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
+                                   MEDIA_PROFILE, TRANSPORT)
 
 ADAPTER = "/org/bluez/hci0"
 PHONE, BUDS = ADAPTER + "/dev_phone", ADAPTER + "/dev_buds"

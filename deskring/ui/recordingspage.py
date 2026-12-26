@@ -3,8 +3,8 @@ from datetime import date
 
 from gi.repository import Adw, GLib, Gtk
 
-from .recording import gst
-from .words import day_text
+from ..audio.recording import gst
+from ..words import day_text
 
 
 def length_text(seconds):

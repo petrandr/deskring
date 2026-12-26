@@ -2,7 +2,7 @@
 from gi.repository import Gio, GLib
 
 from own_name import own_name
-from deskring.messages import OBEX, text_of
+from deskring.phone.messages import OBEX, text_of
 
 SESSION = "/org/bluez/obex/client/session1"
 XML = """<node><interface name='org.bluez.obex.Client1'>

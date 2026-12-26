@@ -5,7 +5,7 @@ from gi.repository import Adw, Gtk
 
 from .compat import wrap_box
 from .connect import Panel
-from .link import available
+from ..phone.link import available
 from .radar import Radar
 
 MAX_SHOWN = 100

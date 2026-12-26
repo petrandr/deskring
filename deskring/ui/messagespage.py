@@ -3,10 +3,10 @@ from datetime import date, datetime
 
 from gi.repository import Adw, GLib, Gtk
 
-from .contacts import clean_number, digits, same_number
-from .messages import can_reply, conversation_key
+from ..phone.contacts import clean_number, digits, same_number
+from ..phone.messages import can_reply, conversation_key
 from .radar import Radar
-from .words import day_text
+from ..words import day_text
 
 SHOWN = 100       # messages of a conversation
 CONVERSATIONS = 150
