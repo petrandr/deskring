@@ -14,6 +14,9 @@ Everything in detail. To install it, see the [README](../README.md#install).
    on the phone. Preferences > Play the phone's media here allows them.
 4. If the computer is removed from the phone's Bluetooth list, Deskring says that the
    phone has to be paired again and does it from there. No reset is needed.
+5. The computer's Bluetooth can get stuck on an earlier attempt to connect and refuse new
+   ones, a known problem of BlueZ 5.85. If that lasts 30 seconds while the phone is not
+   connected, Deskring ends that attempt and connects again.
 
 Deskring opens on Home: your favorites, missed calls of the last week that nobody has
 returned yet, and the newest messages and notifications. The check mark takes a missed call

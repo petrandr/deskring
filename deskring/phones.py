@@ -2,6 +2,8 @@
 
 The phone adds its media sound by itself, as to any speaker; that is closed again."""
 from dataclasses import dataclass
+import sys
+import time
 
 from gi.repository import Gio, GLib, GObject
 
@@ -14,7 +16,11 @@ MEDIA_PROFILE = "0000110a-0000-1000-8000-00805f9b34fb"  # Audio Source: the phon
 MEDIA_CHANNEL = "0000110b-0000-1000-8000-00805f9b34fb"  # Audio Sink: this computer's side
 TRANSPORT = "org.bluez.MediaTransport1"
 KEY_MISSING = "key-missing"  # in BlueZ's error when the phone has removed the pairing
-ERRORS = {"page-timeout": "it is out of range, or its Bluetooth is off",
+BUSY = "br-connection-busy"  # BlueZ has not finished an earlier attempt
+BUSY_SECONDS = 30  # real attempts to reach an absent phone end well before
+BUSY_PAUSE = 3
+ERRORS = {BUSY: "this computer's Bluetooth is busy. Try again in a minute",
+          "page-timeout": "it is out of range, or its Bluetooth is off",
           "adapter-not-powered": "Bluetooth is off on this computer"}
 
 
@@ -151,14 +157,51 @@ class Phones(GObject.Object):
                 self._connecting[phone.path].append(on_error)
             return
         self._connecting[phone.path] = [on_error] if on_error else []
+        began = time.monotonic()
+        here = cleared = False  # whether the phone was connected, and BlueZ told to give up
+
+        def ask(method, args, on_done):
+            self.bus.call(BLUEZ, phone.path, DEVICE, method, args, None,
+                          Gio.DBusCallFlags.NONE, 40000, None, on_done)
+
+        def attempt():
+            ask("ConnectProfile", GLib.Variant("(s)", (CALLS_PROFILE,)), done)
+            return GLib.SOURCE_REMOVE
+
+        def busy(bus, result):
+            """BlueZ 5.85 can stay "connecting" for days to a phone that is gone, and refuses
+            every attempt until told to disconnect: github.com/bluez/bluez/issues/2989"""
+            nonlocal here, cleared
+            try:
+                here = here or bus.call_finish(result).unpack()[0]
+            except GLib.Error:
+                here = True  # not known, so better left alone
+            if time.monotonic() - began < BUSY_SECONDS:
+                GLib.timeout_add(int(BUSY_PAUSE * 1000), attempt)
+            elif here:
+                finish(BUSY)
+            else:
+                cleared = True
+                print("Bluetooth is stuck connecting to the phone: ending that attempt",
+                      file=sys.stderr)
+                ask("Disconnect", None, lambda *_: GLib.timeout_add(
+                    int(BUSY_PAUSE * 1000), attempt))
 
         def done(bus, result):
-            waiting = self._connecting.pop(phone.path)
             text = ""
             try:
                 bus.call_finish(result)
             except GLib.Error as error:
                 text = error_text(error)
+            if BUSY in text and not cleared:
+                return self.bus.call(
+                    BLUEZ, phone.path, "org.freedesktop.DBus.Properties", "Get",
+                    GLib.Variant("(ss)", (DEVICE, "Connected")), None,
+                    Gio.DBusCallFlags.NONE, 5000, None, busy)
+            finish(text)
+
+        def finish(text):
+            waiting = self._connecting.pop(phone.path)
             if (KEY_MISSING in text) != (phone.address in self.forgotten) and (
                     not text or KEY_MISSING in text):
                 self.forgotten ^= {phone.address}
@@ -167,6 +210,4 @@ class Phones(GObject.Object):
                 text = next((t for key, t in ERRORS.items() if key in text), text)
                 for on_error in waiting:
                     on_error(text)
-        self.bus.call(BLUEZ, phone.path, DEVICE, "ConnectProfile",
-                      GLib.Variant("(s)", (CALLS_PROFILE,)), None,
-                      Gio.DBusCallFlags.NONE, 40000, None, done)
+        attempt()

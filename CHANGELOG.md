@@ -12,6 +12,11 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
 - **Lock when the phone disconnects:** with a passcode, Deskring can lock once the phone has been
   gone for a minute. It is in the same place, and off at first.
 
+### Fixed
+
+- The phone did not reconnect, with the error "br-connection-busy", when the computer's Bluetooth
+  was stuck on an earlier attempt. Deskring now ends that attempt and connects again.
+
 ## 0.1.4 - 2026-12-26
 
 ### Changed

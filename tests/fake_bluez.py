@@ -18,10 +18,13 @@ XML = """<node><interface name='org.freedesktop.DBus.ObjectManager'>
 <method name='UnregisterAgent'><arg direction='in' type='o'/></method></interface>
 <interface name='org.bluez.Device1'><method name='Pair'/><method name='CancelPairing'/>
 <method name='ConnectProfile'><arg direction='in' type='s'/></method>
+<method name='Disconnect'/>
 <method name='DisconnectProfile'><arg direction='in' type='s'/></method></interface>
 <interface name='org.freedesktop.DBus.Properties'>
 <method name='Set'><arg direction='in' type='s'/><arg direction='in' type='s'/>
-<arg direction='in' type='v'/></method></interface></node>"""
+<arg direction='in' type='v'/></method>
+<method name='Get'><arg direction='in' type='s'/><arg direction='in' type='s'/>
+<arg direction='out' type='v'/></method></interface></node>"""
 
 
 class FakeBluez:
@@ -33,6 +36,7 @@ class FakeBluez:
         self.powered, self.searching, self.agent = powered, False, None
         self.passkey, self.pairing, self.answers, self.trusted = 12345, None, [], False
         self.default_agent = ""  # whom to ask about pairings the phone began
+        self.busy, self.connected, self.asked = False, False, []  # connecting to the phone
         self.media, self.closed = {}, []  # channel -> device, and those asked to close
         self.alias = "laptop"
         self.devices = {BUDS: ["Test buds", "audio-headset", [], True]}
@@ -82,6 +86,16 @@ class FakeBluez:
             return invocation.return_value(self._objects())
         if self.error:
             return invocation.return_dbus_error(self.error, self.message)
+        if method == "Get":
+            return invocation.return_value(GLib.Variant("(v)", (
+                GLib.Variant("b", self.connected),)))
+        if method in ("ConnectProfile", "Disconnect") and path == PHONE:
+            self.asked.append(method)
+            if method == "Disconnect":
+                self.busy = False
+            elif self.busy:
+                return invocation.return_dbus_error("org.bluez.Error.InProgress",
+                                                    "br-connection-busy")
         if method == "RemoveDevice":
             del self.devices[args[0]]
             self.changed()

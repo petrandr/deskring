@@ -432,6 +432,37 @@ class TelephonyTest(unittest.TestCase):
         self.assertEqual((found.events[0][0], found.again), ("paired", None))
         found.stop()
 
+    def test_bluetooth_stuck_on_an_earlier_attempt(self):
+        joined, errors = [], []
+        bluez = FakeBluez(self.buses[0], on_connect=lambda: joined.append(True))
+        phones = Phones(self.buses[1])
+        self.until(lambda: phones.paired)
+
+        def connect(seconds, on_ask=lambda: None):
+            bluez.asked.clear(), joined.clear(), errors.clear()
+            with mock.patch("deskring.phones.BUSY_SECONDS", seconds), mock.patch(
+                    "deskring.phones.BUSY_PAUSE", 0.02), mock.patch("sys.stderr"):
+                phones.connect_phone(phones.paired[0], errors.append)
+
+                def over():
+                    on_ask()
+                    return not phones.attempts
+                self.until(over)
+            return bluez.asked.count("Disconnect"), len(joined), len(errors)
+
+        bluez.busy = True
+        self.assertEqual(connect(0.2), (1, 1, 0))
+        self.assertGreater(len(bluez.asked), 4)  # it was given time to end by itself
+
+        def end():
+            bluez.busy = len(bluez.asked) < 3
+        bluez.busy = True
+        self.assertEqual(connect(4, end), (0, 1, 0))  # a real attempt that ended
+
+        bluez.busy = bluez.connected = True  # the phone is here: nothing is cut off
+        self.assertEqual(connect(0.1), (0, 0, 1))
+        self.assertIn("Try again", errors[0])
+
     def test_a_known_phone_begins_a_new_pairing(self):
         bluez, answers, events = FakeBluez(self.buses[0]), [], []
         phones, bluetooth = Phones(self.buses[1]), Bluetooth(self.buses[1])
