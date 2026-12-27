@@ -284,11 +284,9 @@ class Preferences(Adw.PreferencesDialog):
 
         self.sounds = Adw.PreferencesGroup(
             title="Sounds", description="You can use your own files. Deskring keeps the first "
-            "30 seconds for the ringtone, and 10 for the message sound.")
+            "30 seconds for the ringtone, and 10 for the message sound. Silent, in the sidebar, "
+            "turns both off.")
         page.add(self.sounds)
-        ring = self._switch("Ring on this computer", "", app.config["ring"],
-                            lambda on: app.set_option("ring", on))
-        self.sounds.add(ring)
 
         def tell(text):
             self.add_toast(Adw.Toast(title=text, use_markup=False))

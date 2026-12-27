@@ -117,7 +117,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((self.saved()["name"], self.app.config["name"]), ("Anna", "Eva"))
         self.app.tell.assert_called_once()
         self.assertEqual(os.listdir(os.path.dirname(self.app.config_path)), ["config.json"])
-        self.app._save("ring", False)
+        self.app._save("silent", True)
         self.assertEqual(self.saved()["name"], "Eva")
 
     def test_favorites_from_earlier_versions(self):
@@ -275,6 +275,40 @@ class ArrivalTest(unittest.TestCase):
             self.assertEqual((app.restart, app.connecting), (shown, "" if shown else "Phone"))
         self.assertEqual(App.waiting_for(self.app(restart=True, config={"messages": True},
                                                   messages=mock.Mock(found={})), "messages"), "")
+
+
+class SilentTest(unittest.TestCase):
+    def test_calls_and_messages_make_no_sound(self):
+        for silent in (False, True):
+            app = mock.Mock(config=DEFAULTS | {"silent": silent})
+            app.telephony.calls, app.silenced.return_value = [], False
+            app.display_name.return_value = "Anna"
+            app.window.messages.open_now = ""
+            App._announce(app, Call("/c", "/ag1", "99123456", "", "incoming"))
+            with mock.patch("deskring.app.GLib.timeout_add_seconds"):
+                App._message_arrived(app, None, mock.Mock(address="99123456"))
+            self.assertEqual((app.sound.ring.called, app.sound.play.called),
+                             (not silent, not silent))
+            app.send_notification.assert_called_once()  # the call is still shown
+
+    def test_turned_on_while_it_rings(self):
+        app = mock.Mock(config=dict(DEFAULTS))
+        App.set_option(app, "silent", True)
+        app.sound.stop.assert_called_once()
+        app.silent.set_state.assert_called_once()
+        app.call_window.redraw.assert_called_once()
+
+    def test_the_setting_it_replaced(self):
+        for saved, silent in (({"ring": False}, True), ({"ring": True}, False), ({}, False)):
+            with tempfile.TemporaryDirectory() as folder:
+                os.mkdir(folder + "/deskring")
+                with open(folder + "/deskring/config.json", "w") as f:
+                    json.dump(saved, f)
+                with mock.patch("deskring.app.GLib.get_user_config_dir", return_value=folder), \
+                        mock.patch("deskring.app.FOLDER", "deskring"), \
+                        mock.patch("deskring.app.move_over", return_value=False):
+                    app = App()
+            self.assertEqual((app.config["silent"], "ring" in app.config), (silent, False))
 
 
 class NotificationTest(unittest.TestCase):

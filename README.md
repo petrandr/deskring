@@ -33,7 +33,8 @@ and no cloud: everything stays between the phone and the computer.
 - **Sound:** cancels echo, and pauses your music during calls. Choose the ringtone and message
   sound, or use your own files.
 - **Call recording:** off until you turn it on.
-- **Do not disturb**, for a while or on a daily schedule.
+- **Silent**, to see calls and messages without a sound, and **Do not disturb**, for a while or on
+  a daily schedule.
 - **Passcode** that hides everything when you are away. Incoming calls can still be answered.
 
 <table>

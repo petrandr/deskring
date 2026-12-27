@@ -198,5 +198,8 @@ row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%,
 .support-line { margin: 0 8px 2px; padding: 4px 12px; min-height: 0; font-size: 0.82em;
   font-weight: normal; color: color-mix(in srgb, currentColor 65%, transparent); }
 .support-line:hover, .support-line.open { color: var(--accent-color); }
+.silent-line { margin: 0 10px; padding: 6px 12px; font-weight: normal; }
+.silent-line:checked { background: none; }
+.silent-line:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .support-card { padding: 14px 16px 12px; }
 .support-card button { padding: 4px 14px; min-height: 26px; }

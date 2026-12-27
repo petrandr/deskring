@@ -2,6 +2,17 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
+## Unreleased
+
+### Added
+
+- **Silent:** a switch in the sidebar, and in the menu of the icon in the panel. Calls and messages
+  are shown as usual, without a sound on this computer. The phone itself still rings.
+
+### Changed
+
+- "Ring on this computer" is gone from Preferences. If you had turned it off, Silent is on.
+
 ## 0.1.6 - 2026-12-27
 
 ### Fixed

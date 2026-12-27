@@ -164,8 +164,10 @@ class MainWindow(Adw.ApplicationWindow):
 
     # Frame
 
-    def _menu_button(self, **options):
+    def _menu_button(self, narrow=False, **options):
         menu = Gio.Menu()
+        if narrow:  # without the sidebar and its switch
+            menu.append("Silent", "app.silent")
         menu.append("Refresh from phone", "app.sync")
         menu.append("Connection", "app.connection")
         menu.append("Preferences", "app.preferences")
@@ -284,6 +286,7 @@ class MainWindow(Adw.ApplicationWindow):
             child=line, action_name="app.support", tooltip_text="Support Deskring",
             halign=Gtk.Align.START, css_classes=["flat", "support-line"])
         content.append(self.support_line)
+        content.append(self._silent_line())
         view = Adw.ToolbarView(content=content)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=NAME))
         header.pack_end(self._menu_button(primary=True))
@@ -294,10 +297,31 @@ class MainWindow(Adw.ApplicationWindow):
             css_classes=["flat", "phone-card"]))
         return view
 
+    def _silent_line(self):
+        """A switch where all of the line can be clicked."""
+        line = Gtk.Box(spacing=12)
+        icon = Gtk.Image()
+        line.append(icon)
+        line.append(Gtk.Label(label="Silent", xalign=0, hexpand=True))
+        switch = Gtk.Switch(can_target=False, can_focus=False, valign=Gtk.Align.CENTER)
+        line.append(switch)
+        button = Gtk.ToggleButton(
+            child=line, css_classes=["flat", "silent-line"],
+            tooltip_text="Calls and messages are shown, without a sound on this computer")
+
+        def show(*_):
+            switch.set_active(button.get_active())
+            icon.set_from_icon_name("audio-volume-muted-symbolic" if button.get_active()
+                                    else "audio-volume-high-symbolic")
+        button.connect("notify::active", show)
+        button.set_action_name("app.silent")
+        show()
+        return button
+
     def _content(self):
         self.page_title = Adw.WindowTitle()
         header = Adw.HeaderBar(title_widget=self.page_title)
-        self.narrow_menu = self._menu_button(visible=False)
+        self.narrow_menu = self._menu_button(narrow=True, visible=False)
         header.pack_end(self.narrow_menu)
         self.narrow_quiet = self._quiet_button(visible=False)
         header.pack_start(self.narrow_quiet)

@@ -186,6 +186,10 @@ class CallWindow(Adw.Window):
         self.record_text.set_label("Recording paused" if paused else
                                    f"Recording {minutes:02}:{seconds:02}" if on else "Record")
 
+    def redraw(self):
+        if self._shown:
+            self._draw()
+
     def _draw(self):
         self._timers, self.replies = [], None
         while child := self.box.get_first_child():
@@ -240,6 +244,11 @@ class CallWindow(Adw.Window):
                 rows.append(self._replies(call))
             if call.state != "incoming":
                 return rows
+            if app.config["silent"]:
+                quiet = Gtk.Box(spacing=8, css_classes=["soft"])
+                quiet.append(Gtk.Image(icon_name="audio-volume-muted-symbolic"))
+                quiet.append(Gtk.Label(label="Silent"))
+                return [*rows, quiet]
             silence = Gtk.Button(label="Silence ringing", css_classes=["flat", "soft"])
             silence.connect("clicked", lambda *_: app.sound.stop())
             silence.set_margin_top(0)

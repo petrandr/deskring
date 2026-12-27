@@ -58,7 +58,7 @@ ARRIVE_SECONDS = 10  # from the Bluetooth connection to the calling service havi
 BATTERY_SECONDS = 3600  # how long a level counts while Deskring is closed
 PHONE_SECONDS = 5  # for the phone's own notification of a message to come
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
-DEFAULTS = {"ring": True, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
+DEFAULTS = {"silent": False, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
             "own-sounds": {},  # the names of the user's own files
             "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": False,
@@ -120,6 +120,8 @@ class App(Adw.Application):
                 saved = json.load(f)
             # Used before there was a setup to go through.
             self.config.update({"setup": True} | saved)
+            if not self.config.pop("ring", True):  # a setting before there was "silent"
+                self.config["silent"] = True
             self.config["reminders"] = {  # earlier versions had shorter keys
                 number_key(r["number"]): r for r in self.config["reminders"].values()}
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -281,6 +283,11 @@ class App(Adw.Application):
         add("open", self.window_present)
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
+        self.silent = Gio.SimpleAction.new_stateful(
+            "silent", None, GLib.Variant("b", self.config["silent"]))
+        self.silent.connect("change-state",
+                            lambda _a, value: self.set_option("silent", value.unpack()))
+        self.add_action(self.silent)
         add("remind", self._remind_soon, "s")
         add("sounded-clear", lambda key: self._sounded(key, True), "s")
         add("broke-up", lambda key: self._sounded(key, False), "s")
@@ -376,8 +383,12 @@ class App(Adw.Application):
 
     def set_option(self, name, value):
         self._save(name, value)
-        if name == "ring" and not value:
-            self.sound.stop()
+        if name == "silent":
+            self.silent.set_state(GLib.Variant("b", value))
+            if value:
+                self.sound.stop()
+            self.call_window.redraw()
+            self.show_tray()
         elif name == "auto-connect":
             self._reconnect()
         elif name.startswith("quiet"):
@@ -1021,7 +1032,7 @@ class App(Adw.Application):
         if self.can_decline_with_message(call):
             note.add_button_with_target("Message", "app.reply", target)
         self.send_notification("call" + call.path, note)
-        if self.config["ring"] and call.state == "incoming" and not silenced:
+        if not self.config["silent"] and call.state == "incoming" and not silenced:
             self.sound.ring(sounds.path("ringtone", self.config["ringtone"]))
 
     def _missed(self, call):
@@ -1127,7 +1138,8 @@ class App(Adw.Application):
         page.fresh.add(key)
         page.update()
         # Not into a call: the other person would hear it too.
-        if self._gets_through(message.address) and not self.telephony.calls:
+        if not self.config["silent"] and self._gets_through(
+                message.address) and not self.telephony.calls:
             self.sound.play(sounds.path("message-sound", self.config["message-sound"]))
         if not self.link.connected:
             return self._show_arrived(message)
@@ -1425,6 +1437,9 @@ class App(Adw.Application):
                                         for line in self._call_lines(p, connected)]))
         items.append(("Turn off Do not disturb", lambda: self.set_quiet("off")) if self.quiet
                      else ("Do not disturb", lambda: self.set_quiet(FOREVER)))
+        silent = self.config["silent"]
+        items.append(("Turn off Silent" if silent else "Silent",
+                      lambda: self.set_option("silent", not silent)))
         if self.passcode.is_set and not self.locked:
             items.append(("Lock now", self.lock))
         items += [None, ("Quit and stop call alerts", self._quit)]
