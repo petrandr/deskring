@@ -186,6 +186,10 @@ from the contacts starred on the phone; for a star changed in Deskring, the last
 the number are saved, without the name. The same goes for a missed call marked as needing no
 call back. A reminder to call back is saved with the name and number until it is due.
 
+To show a card about supporting Deskring once, on Home, Deskring counts your calls of 30 seconds
+or more and keeps the date of the first. Both stay on this computer and are deleted when you
+answer the card.
+
 When the phone disconnects, what it shared stays in Deskring until you quit. Two choices in
 Preferences > Security change that:
 
