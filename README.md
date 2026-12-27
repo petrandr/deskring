@@ -174,8 +174,7 @@ it with your own phone, the tests, the packages and a map of the code.
 ## Support
 
 Deskring is free. If it is useful to you, you can
-[buy me a coffee on Ko-fi](https://ko-fi.com/petrosandreou). Deskring mentions this once, in
-a card on Home after 10 calls and a week; the count stays on your computer.
+[buy me a coffee on Ko-fi](https://ko-fi.com/petrosandreou).
 
 ## License
 
