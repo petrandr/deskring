@@ -49,8 +49,32 @@ Preferences can do so every day at set times. Nothing rings or pops up then, exc
 favorites. Calls, messages and notifications are still listed, and a silenced call can be
 answered from Ubuntu's notification list. The phone itself is not silenced.
 
+Silent, at the bottom of the sidebar and in the panel icon's menu, turns off the sound only: a
+call still opens its window and messages still show, without the ringtone and the message sound.
+It stays on until you turn it off. The phone itself still rings.
+
 Music and videos playing on this computer pause when a call rings or is started, and continue
 after it. This works with players that Ubuntu's own media controls show, browsers included.
+
+### During meetings
+
+Preferences > During meetings turns on Silent or Do not disturb by itself while you are in a
+meeting. It is off until you choose one.
+
+- The meetings come from the computer's own calendar: in GNOME, add your account in Settings >
+  Online Accounts and leave its Calendar on. Only their times are kept, in memory, never the
+  titles.
+- What counts is a meeting with other people. Turn off "Only with other people" to include time
+  you blocked for yourself. All-day events, and those that are canceled, declined or shown as
+  free, do not count.
+- Deskring looks every 5 minutes, so a meeting added at the last moment can take that long.
+- To hear calls anyway, turn Silent or Do not disturb off. That is for this meeting only.
+  Meetings that follow each other without a break count as one.
+- Your own choice stays: what was on before the meeting is still on afterwards.
+- After the meeting, Deskring tells who called and was not called back.
+
+It needs the calendar library ECal, which the packages install where the system offers it.
+Without it, Preferences says so.
 
 ## Sound
 
@@ -80,9 +104,9 @@ During calls Deskring runs PipeWire's echo canceller between the microphone and 
 Preferences > Sounds has the sound of calls and of text messages, each with a button to listen.
 "Choose a file…" takes your own: MP3, OGG, FLAC, WAV and whatever else the computer can play.
 Deskring keeps a copy of its first 30 seconds for calls, or 10 for messages, so the original can
-be moved or deleted. Do not disturb silences both sounds, and during a call messages arrive without one. Text
-messages have a sound when they come over Bluetooth (Preferences > Text messages); other
-notifications of the phone have none.
+be moved or deleted. Silent and Do not disturb turn both sounds off, and during a call messages
+arrive without one. Text messages have a sound when they come over Bluetooth
+(Preferences > Text messages); other notifications of the phone have none.
 
 ## Phone notifications
 

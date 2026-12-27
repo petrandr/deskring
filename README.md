@@ -153,7 +153,8 @@ sudo firewall-cmd --permanent --add-service=kdeconnect && sudo firewall-cmd --re
 
 ## Privacy
 
-Contacts, call history, messages and notifications are kept in memory only. What is saved
+Contacts, call history, messages, notifications and the times of your meetings are kept in
+memory only. What is saved
 stays in your own account on the computer: settings and choices, reminders to call back until
 they are due, and the calls you choose to record. There is no tracking, and Deskring uses no
 server on the internet. [More](docs/guide.md#security).
