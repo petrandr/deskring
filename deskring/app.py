@@ -31,7 +31,7 @@ from .edition import (APP_ID, DEV, FOLDER, HERE, ICON, LAUNCHER, NAME,  # noqa: 
                       OTHER_ID, STARTING, ask_to_quit, bring_back, take_over)
 from .audio.echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .formerly import move_over  # noqa: E402
-from .phone.ofono import phone_service  # noqa: E402
+from .phone.ofono import OFono, RESTART, phone_service, restart_needed  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
 from .audio.players import Players  # noqa: E402
@@ -54,6 +54,7 @@ SOURCE = "https://github.com/petrandr/deskring"
 # Who says that the screen was locked: GNOME, KDE, Cinnamon, MATE, Xfce
 SCREEN_LOCKS = ("org.gnome", "org.freedesktop", "org.cinnamon", "org.mate", "org.xfce")
 RECONNECT_SECONDS = 60
+ARRIVE_SECONDS = 10  # from the Bluetooth connection to the calling service having the phone
 BATTERY_SECONDS = 3600  # how long a level counts while Deskring is closed
 PHONE_SECONDS = 5  # for the phone's own notification of a message to come
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
@@ -138,6 +139,8 @@ class App(Adw.Application):
         self.asked_about = None  # Headphones
         self.heard_in = {}  # Headphones -> seconds of this call
         self.connecting = ""  # the phone the user asked to connect to
+        self.arriving = 0  # timer
+        self.restart = False  # no calls until the computer was restarted
         self.syncing = False
         self.declining = {}  # call path -> (number, name, text) to send once it has ended
         self.phone_texts = deque(maxlen=50)  # (when, text) of the phone's notifications
@@ -218,6 +221,7 @@ class App(Adw.Application):
         self.telephony.connect("asked", lambda _t, what: self.report.note(
             "Started in Deskring" if what == "dial" else "Answered in Deskring"))
         self.phones.connect("changed", self._phones_changed)
+        self.phones.connect("reached", self._reached)
         self.phones.connect("battery", lambda *_: (self._keep_batteries(), self._show_phone()))
         self.messages.connect("changed", lambda *_: self.window.messages.update())
         self.messages.connect("arrived", self._message_arrived)
@@ -246,6 +250,7 @@ class App(Adw.Application):
             self.window.set_locked(True)
         self.passcode_changed()
         self._show_status()
+        self._check_restart()
         if not self.testing and pipewire.set_up_microphone(GLib.get_user_config_dir()):
             self.tell("Log out and back in once, so that calls use the built-in microphone")
 
@@ -1245,9 +1250,39 @@ class App(Adw.Application):
             self.connect_phones()
         return GLib.SOURCE_CONTINUE
 
+    def _check_restart(self):
+        if not isinstance(self.telephony, OFono):
+            return
+
+        def show(needed):
+            self.restart = needed and not self.telephony.gateways
+            if self.restart:
+                self.connecting = ""
+            self._show_status()
+        threading.Thread(target=lambda: GLib.idle_add(show, restart_needed()),
+                         daemon=True).start()
+
+    def _reached(self, _phones, name):
+        """Bluetooth connected the phone's calls, so the calling service should have it soon."""
+        if not self.arriving:
+            self.arriving = GLib.timeout_add_seconds(ARRIVE_SECONDS, self._not_arrived, name)
+
+    def _not_arrived(self, name):
+        self.arriving = 0
+        if self.telephony.gateways or self.phones.attempts:
+            return
+        self._check_restart()
+        if self.connecting:
+            self.connecting = ""
+            self.emit("state-changed")
+            self.tell(f"Bluetooth connected to {name}, but its calls did not come to this computer")
+
     def connect_phones(self, manual=False):
         if self.telephony.gateways or not self.telephony.available:
             return
+        if manual and self.restart:
+            self.tell(RESTART)
+            manual = False
         def not_there(_text):
             self.starting = False
             self.emit("state-changed")
@@ -1276,6 +1311,8 @@ class App(Adw.Application):
                 self.messages.found if messages else self.book.history):
             return ""
         if not self.telephony.gateways:
+            if self.restart:
+                return ""
             if self.connecting:
                 return f"Connecting to {self.connecting}…"
             if self.starting and self.phones.attempts:
@@ -1330,6 +1367,8 @@ class App(Adw.Application):
             self.phones.forgotten -= set(self.telephony.gateways.values())
             self.withdraw_notification("pair-again")
             self.window.show_status("")
+        elif self.restart:
+            self.window.show_status(RESTART)
         elif self.phones.paired and self._forgotten():
             self.window.show_status(f"{self.phones.paired[0].name} has to be paired again",
                                     "Pair again")
@@ -1369,7 +1408,7 @@ class App(Adw.Application):
                                bool(link.connected) if link.paired else None, self.battery())
         self.window.show_greeting()  # follows the time of day
         if address:
-            self.connecting, self.starting = "", False
+            self.connecting, self.starting, self.restart = "", False, False
         self.emit("state-changed")
 
     def show_tray(self):

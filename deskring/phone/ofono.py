@@ -4,6 +4,7 @@ PipeWire has its own telephony service only since 1.4. It was modelled on this o
 two differ mostly in how the calls are found. oFono notices by itself when the phone's
 calling profile is connected, which phones.py asks BlueZ for."""
 import re
+import subprocess
 
 from gi.repository import Gio, GLib
 
@@ -14,6 +15,25 @@ from .tracker import Call
 NAME = "org.ofono"
 CALLS = NAME + ".VoiceCallManager"
 HANDSFREE = NAME + ".Handsfree"
+RESTART = "Restart the computer once, so that calls can come to Deskring"
+# WirePlumber says so whenever oFono starts, unless it has read Deskring's setting.
+LEFT_OUT = "ofono running, but not configured as HFP/HSP backend"
+
+
+def _output(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def restart_needed():
+    """Whether WirePlumber runs since before Deskring was installed. It reads the setting that
+    leaves the calls to oFono only as it starts, and until then keeps the phone to itself:
+    Bluetooth is connected and oFono has no phone. Takes a moment, so not for the main thread."""
+    pid = _output("systemctl", "--user", "show", "-P", "MainPID", "wireplumber").strip()
+    return pid.isdigit() and pid != "0" and LEFT_OUT in _output(
+        "journalctl", "--user", "-b", "-q", "-o", "cat", f"_PID={pid}")
 
 
 def address_of(path):

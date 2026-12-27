@@ -34,7 +34,9 @@ class Phone:
 
 class Phones(GObject.Object):
     __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ()),
-                    "battery": (GObject.SignalFlags.RUN_FIRST, None, ())}
+                    "battery": (GObject.SignalFlags.RUN_FIRST, None, ()),
+                    # BlueZ connected the calling profile
+                    "reached": (GObject.SignalFlags.RUN_FIRST, None, (str,))}
 
     def __init__(self, bus, media=False):
         """media: whether the phone may play its music and videos here"""
@@ -237,4 +239,6 @@ class Phones(GObject.Object):
                 text = next((t for key, t in ERRORS.items() if key in text), text)
                 for on_error in waiting:
                     on_error(text)
+            else:
+                self.emit("reached", phone.name)
         attempt()

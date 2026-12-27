@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import App, DEFAULTS  # noqa: E402
 from deskring.away import Absence  # noqa: E402
+from deskring.phone.ofono import OFono  # noqa: E402
 from deskring.phone.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
 from deskring.ui.homepage import calls_to_return, headline  # noqa: E402
 from deskring.ui.mainwindow import call_items, contact_items  # noqa: E402
@@ -235,6 +236,45 @@ class BatteryTest(unittest.TestCase):
         self.assertEqual([battery_text(*a) for a in ((43, True), (40, False), (0, False),
                                                      (0, True))],
                          ["43%", "about 40%", "below 20%", "0%"])
+
+
+class ArrivalTest(unittest.TestCase):
+    """Bluetooth connected the phone, and the calling service does not have it."""
+    def app(self, **values):
+        app = mock.Mock(**{"connecting": "Phone", "restart": False, "starting": True, **values})
+        app.telephony.gateways, app.phones.attempts = {}, False
+        return app
+
+    def test_connecting_ends(self):
+        app = self.app()
+        App._not_arrived(app, "Phone")
+        self.assertEqual(app.connecting, "")
+        app.tell.assert_called_once()
+        app = self.app(connecting="")  # nobody waits for it
+        App._not_arrived(app, "Phone")
+        app.tell.assert_not_called()
+
+    def test_not_when_it_arrived_or_is_tried_again(self):
+        for gateways, attempts in (({"/ag1": "00:01"}, False), ({}, True)):
+            app = self.app()
+            app.telephony.gateways, app.phones.attempts = gateways, attempts
+            App._not_arrived(app, "Phone")
+            self.assertEqual(app.connecting, "Phone")
+            app._check_restart.assert_not_called()
+
+    def test_restart(self):
+        for needed, gateways, shown in ((True, {}, True), (False, {}, False),
+                                        (True, {"/hfp": "00:01"}, False)):
+            app = self.app()
+            app.telephony = mock.Mock(spec=OFono, gateways=gateways)
+            with mock.patch("deskring.app.restart_needed", return_value=needed), \
+                    mock.patch("deskring.app.threading.Thread") as thread, \
+                    mock.patch("deskring.app.GLib.idle_add", lambda run, *a: run(*a)):
+                App._check_restart(app)
+                thread.call_args[1]["target"]()
+            self.assertEqual((app.restart, app.connecting), (shown, "" if shown else "Phone"))
+        self.assertEqual(App.waiting_for(self.app(restart=True, config={"messages": True},
+                                                  messages=mock.Mock(found={})), "messages"), "")
 
 
 class NotificationTest(unittest.TestCase):

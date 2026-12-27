@@ -492,8 +492,11 @@ class TelephonyTest(unittest.TestCase):
                 self.until(over)
             return bluez.asked.count("Disconnect"), len(joined), len(errors)
 
+        reached = []
+        phones.connect("reached", lambda _p, name: reached.append(name))
         bluez.busy = True
         self.assertEqual(connect(0.2), (1, 1, 0))
+        self.assertEqual(reached, [phones.paired[0].name])
         self.assertGreater(len(bluez.asked), 4)  # it was given time to end by itself
 
         def end():
@@ -502,7 +505,9 @@ class TelephonyTest(unittest.TestCase):
         self.assertEqual(connect(4, end), (0, 1, 0))  # a real attempt that ended
 
         bluez.busy = bluez.connected = True  # the phone is here: nothing is cut off
+        reached.clear()
         self.assertEqual(connect(0.1), (0, 0, 1))
+        self.assertEqual(reached, [])
         self.assertIn("Try again", errors[0])
 
     def test_a_known_phone_begins_a_new_pairing(self):

@@ -2,6 +2,15 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
+## Unreleased
+
+### Fixed
+
+- **Ubuntu 24.04:** Deskring says when the computer has to be restarted once after installing it,
+  instead of "Connecting…" without end. The problem report says so too.
+- "Connecting…" now ends with a message when Bluetooth connects but the phone's calls do not come
+  to the computer.
+
 ## 0.1.5 - 2026-12-26
 
 ### Added
