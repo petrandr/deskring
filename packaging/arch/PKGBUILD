@@ -10,7 +10,8 @@ depends=(python python-gobject gtk4 libadwaita glib-networking openssl bluez blu
          'pipewire>=1.4' pipewire-audio 'wireplumber>=0.5' gstreamer gst-plugins-base
          gst-plugins-good sound-theme-freedesktop util-linux hicolor-icon-theme
          adwaita-icon-theme)
-optdepends=('gnome-shell-extension-appindicator: the panel icon on GNOME')
+optdepends=('gnome-shell-extension-appindicator: the panel icon on GNOME'
+            'evolution-data-server: Silent or Do not disturb during meetings')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=(SKIP)  # updpkgsums fills it in for the AUR
 

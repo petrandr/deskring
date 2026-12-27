@@ -244,7 +244,7 @@ class CallWindow(Adw.Window):
                 rows.append(self._replies(call))
             if call.state != "incoming":
                 return rows
-            if app.config["silent"]:
+            if app.is_silent:
                 quiet = Gtk.Box(spacing=8, css_classes=["soft"])
                 quiet.append(Gtk.Image(icon_name="audio-volume-muted-symbolic"))
                 quiet.append(Gtk.Label(label="Silent"))

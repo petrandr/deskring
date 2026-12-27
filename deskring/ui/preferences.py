@@ -1,13 +1,17 @@
+from datetime import datetime
+
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from ..audio import sounds
 from ..away import CLEAR_AFTER
 from ..edition import DEV, NAME, OTHER_NAME
+from ..reminders import time_text
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))
 
 
+DURING_MEETINGS = (("Do nothing", ""), ("Silent", "silent"), ("Do not disturb", "quiet"))
 APPEARANCES = (("Same as system", "system"), ("Light", "light"), ("Dark", "dark"))
 
 
@@ -318,6 +322,26 @@ class Preferences(Adw.PreferencesDialog):
             "Favorites get through", "Their calls ring and their messages show as usual",
             app.config["quiet-favorites"], lambda on: app.set_option("quiet-favorites", on)))
 
+        self.meetings = Adw.PreferencesGroup(title="Meetings")
+        page.add(self.meetings)
+        during = Adw.ComboRow(
+            title="During meetings", subtitle="Your own Silent and Do not disturb stay as they "
+            "were afterwards", model=Gtk.StringList.new([text for text, _m in DURING_MEETINGS]))
+        modes = [mode for _t, mode in DURING_MEETINGS]
+        during.set_selected(modes.index(app.config["meetings"])
+                            if app.config["meetings"] in modes else 0)
+        during.connect("notify::selected", lambda r, _p: (
+            app.set_option("meetings", modes[r.get_selected()]), self._show_meetings()))
+        self.meetings.add(during)
+        self.others = self._switch(
+            "Only with other people", "Off: also time that you blocked for yourself",
+            app.config["meetings-others"], lambda on: (
+                app.set_option("meetings-others", on), self._show_meetings()))
+        self.meetings.add(self.others)
+        reading = app.meetings.connect("changed", self._show_meetings)
+        self.connect("closed", lambda *_: app.meetings.disconnect(reading))
+        self._show_meetings()
+
         bluetooth = Adw.PreferencesGroup(title="Bluetooth")
         page.add(bluetooth)
         self.name = Adw.EntryRow(title="This computer's Bluetooth name", sensitive=False,
@@ -422,6 +446,33 @@ class Preferences(Adw.PreferencesDialog):
         row = Adw.SwitchRow(title=title, subtitle=subtitle, active=value)
         row.connect("notify::active", lambda r, _p: changed(r.get_active()))
         return row
+
+    def _show_meetings(self, *_):
+        app, now = self.app, datetime.now()
+        on, state = bool(app.config["meetings"]), app.meetings.state
+        self.others.set_sensitive(on)
+        if not on:
+            text = ("Uses the times in the computer's calendar, never the titles. Silent shows "
+                    "who is calling, also when you share your screen. Do not disturb does not.")
+        elif state == "missing":
+            text = ("The calendar library is missing. Install the package gir1.2-ecal-2.0 "
+                    "(Ubuntu and Debian) or evolution-data-server, then open Deskring again.")
+        elif state == "none":
+            text = ("No calendar found. Add your account to the computer: Settings > Online "
+                    "Accounts.")
+        elif not state:
+            text = "Reading the calendar…"
+        else:
+            others = app.config["meetings-others"]
+            current = app.meetings.now(now.timestamp(), others)
+            following = app.meetings.next(now.timestamp(), others)
+
+            def at(moment):
+                return time_text(datetime.fromtimestamp(moment).isoformat(), now)
+            text = (f"In a meeting until {at(current[1])}" if current else
+                    f"Next meeting: {at(following)}" if following else
+                    "No meeting today or tomorrow")
+        self.meetings.set_description(text)
 
     def _set_reply(self, row, i):
         replies = list(self.app.config["replies"])

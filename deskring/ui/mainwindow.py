@@ -279,13 +279,6 @@ class MainWindow(Adw.ApplicationWindow):
         # Scrolls in a low window, which would otherwise cut off what is below, or the tabs.
         content.append(Gtk.ScrolledWindow(child=above, vexpand=True,
                                           hscrollbar_policy=Gtk.PolicyType.NEVER))
-        line = Gtk.Box(spacing=8)
-        line.append(Gtk.Image(icon_name="emote-love-symbolic", pixel_size=12))
-        line.append(Gtk.Label(label="Support"))
-        self.support_line = Gtk.Button(
-            child=line, action_name="app.support", tooltip_text="Support Deskring",
-            halign=Gtk.Align.START, css_classes=["flat", "support-line"])
-        content.append(self.support_line)
         content.append(self._silent_line())
         view = Adw.ToolbarView(content=content)
         header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=NAME))
@@ -297,12 +290,22 @@ class MainWindow(Adw.ApplicationWindow):
             css_classes=["flat", "phone-card"]))
         return view
 
+    def show_silent(self, text):
+        self.silent_why.set_visible(bool(text))
+        self.silent_why.set_label(text)
+
     def _silent_line(self):
         """A switch where all of the line can be clicked."""
         line = Gtk.Box(spacing=12)
         icon = Gtk.Image()
         line.append(icon)
-        line.append(Gtk.Label(label="Silent", xalign=0, hexpand=True))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        text.append(Gtk.Label(label="Silent", xalign=0))
+        self.silent_why = Gtk.Label(xalign=0, wrap=True, visible=False,
+                                    css_classes=["caption", "dim-label"])
+        text.append(self.silent_why)
+        line.append(text)
         switch = Gtk.Switch(can_target=False, can_focus=False, valign=Gtk.Align.CENTER)
         line.append(switch)
         button = Gtk.ToggleButton(
@@ -339,10 +342,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.page_title.set_title(self.stack.get_page(self.stack.get_visible_child()).get_title())
         self.side.select_row(self.side_rows.get(name))
         self.support.set_visible(name == "support")
-        if name == "support":
-            self.support_line.add_css_class("open")
-        else:
-            self.support_line.remove_css_class("open")
         self._calls_opened()
         if not self.side.get_focus_child():  # arrow keys are moving through the sidebar
             self._focus_page()

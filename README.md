@@ -34,7 +34,7 @@ and no cloud: everything stays between the phone and the computer.
   sound, or use your own files.
 - **Call recording:** off until you turn it on.
 - **Silent**, to see calls and messages without a sound, and **Do not disturb**, for a while or on
-  a daily schedule.
+  a daily schedule. Either can come on by itself during the meetings in your calendar.
 - **Passcode** that hides everything when you are away. Incoming calls can still be answered.
 
 <table>

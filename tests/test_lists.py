@@ -280,7 +280,7 @@ class ArrivalTest(unittest.TestCase):
 class SilentTest(unittest.TestCase):
     def test_calls_and_messages_make_no_sound(self):
         for silent in (False, True):
-            app = mock.Mock(config=DEFAULTS | {"silent": silent})
+            app = mock.Mock(config=dict(DEFAULTS), is_silent=silent)
             app.telephony.calls, app.silenced.return_value = [], False
             app.display_name.return_value = "Anna"
             app.window.messages.open_now = ""
@@ -295,8 +295,7 @@ class SilentTest(unittest.TestCase):
         app = mock.Mock(config=dict(DEFAULTS))
         App.set_option(app, "silent", True)
         app.sound.stop.assert_called_once()
-        app.silent.set_state.assert_called_once()
-        app.call_window.redraw.assert_called_once()
+        app._show_silent.assert_called_once()
 
     def test_the_setting_it_replaced(self):
         for saved, silent in (({"ring": False}, True), ({"ring": True}, False), ({}, False)):

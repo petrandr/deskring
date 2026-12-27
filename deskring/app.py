@@ -38,6 +38,7 @@ from .audio.players import Players  # noqa: E402
 from .phone.phones import Phones  # noqa: E402
 from .ui import pictures  # noqa: E402
 from .ui.preferences import Preferences  # noqa: E402
+from .meetings import Meetings  # noqa: E402
 from .quiet import FOREVER, quiet_until, turned  # noqa: E402
 from .reminders import SOON, due, settled, time_text  # noqa: E402
 from .audio.recording import Recorder, Recordings, node_name, pw_record, silence  # noqa: E402
@@ -72,6 +73,8 @@ DEFAULTS = {"silent": False, "ringtone": "classic", "message-sound": "notes",  #
             "bluetooth-name": "", "bluetooth-name-before": "",  # "": the computer's own
             "quiet": "", "quiet-skipped": "", "quiet-daily": False,  # see quiet.py
             "quiet-from": "22:00", "quiet-to": "07:00", "quiet-favorites": True,
+            "meetings": "", "meetings-others": True,  # "silent" or "quiet" during them
+            "meeting-skipped": 0,  # the end of one in which that was turned off
             "headphones": {},  # how calls sound in them, see headphones.py
             "reminders": {},  # to call back, see reminders.py
             "missed-alerts": [],  # ids, as the desktop keeps them after Deskring quits
@@ -149,6 +152,8 @@ class App(Adw.Application):
         self.markup = None  # whether the desktop reads notifications as markup
         self.save_failed = False
         self.quiet = ""  # until when not to disturb
+        self.silent_shown = False, ""  # whether the switch is on, and why
+        self.meeting = None  # (start, end) of the one that makes it silent or quiet now
         self.synced_at = None
         self.starting = True  # until the first attempt to reach the phone is over
         self.sync_result = ""
@@ -204,6 +209,9 @@ class App(Adw.Application):
         self.bluetooth.connect("lost", lambda _b, phone: self.phones.lost(phone))
         self.bluetooth.listen(lambda: self.phones.paired)
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.meetings = Meetings(HERE)
+        if self.config["meetings"] and not self.testing:
+            self.meetings.start()
         self.telephony = phone_service(session, system)
         self.players = Players(session)
         self.tray = Tray(session, APP_ID, NAME, ICON, self.window_present)
@@ -246,6 +254,8 @@ class App(Adw.Application):
         GLib.timeout_add_seconds(5, self._follow_absence)
         GLib.timeout_add_seconds(10, self._check_reminders)
         GLib.timeout_add_seconds(5, self._follow_quiet)
+        self.meetings.connect("changed", lambda *_: self._follow_quiet())
+        self._show_silent()
         self._follow_quiet()
         self.touch()
         if self.locked:
@@ -283,11 +293,11 @@ class App(Adw.Application):
         add("open", self.window_present)
         add("dial", self.dial, "s")
         add("quiet", self.set_quiet, "s")
-        self.silent = Gio.SimpleAction.new_stateful(
+        self.silent_action = Gio.SimpleAction.new_stateful(
             "silent", None, GLib.Variant("b", self.config["silent"]))
-        self.silent.connect("change-state",
-                            lambda _a, value: self.set_option("silent", value.unpack()))
-        self.add_action(self.silent)
+        self.silent_action.connect("change-state",
+                                   lambda _a, value: self.set_silent(value.unpack()))
+        self.add_action(self.silent_action)
         add("remind", self._remind_soon, "s")
         add("sounded-clear", lambda key: self._sounded(key, True), "s")
         add("broke-up", lambda key: self._sounded(key, False), "s")
@@ -384,11 +394,16 @@ class App(Adw.Application):
     def set_option(self, name, value):
         self._save(name, value)
         if name == "silent":
-            self.silent.set_state(GLib.Variant("b", value))
             if value:
                 self.sound.stop()
-            self.call_window.redraw()
-            self.show_tray()
+            self._show_silent()
+        elif name.startswith("meetings"):
+            self._save("meeting-skipped", 0)
+            if self.config["meetings"]:
+                self.meetings.start()
+            else:
+                self.meetings.stop()
+            self._follow_quiet()
         elif name == "auto-connect":
             self._reconnect()
         elif name.startswith("quiet"):
@@ -539,7 +554,9 @@ class App(Adw.Application):
         self._apply_appearance()
         self.window.show_greeting()
         self._recording_changed()
+        self.meetings.stop()
         self._follow_quiet()
+        self._show_silent()
         self.window.setup.restart()
         self.window.show_home()
 
@@ -640,22 +657,112 @@ class App(Adw.Application):
                 self._save(key, value)
         except ValueError:  # from elsewhere, over D-Bus
             return
+        if choice == "off":
+            self._skip_meeting("quiet")
         self._follow_quiet()
-        if self.quiet and any(self.silenced(c) for c in self.telephony.calls):
-            self.sound.stop()
 
     def _follow_quiet(self):
+        self._follow_meeting(time.time())
         quiet = quiet_until(self.config, datetime.now())
+        if self.meeting and self.config["meetings"] == "quiet" and quiet != FOREVER:
+            quiet = max(quiet, self._meeting_end)
         if quiet != self.quiet:
             self.quiet = quiet
             self.show_tray()
+            if any(self.silenced(c) for c in self.telephony.calls):
+                self.sound.stop()
         self.window.show_quiet(self.quiet_text)
+        if self.silent_shown != (self.is_silent, self.silent_text):
+            if self.is_silent and not self.silent_shown[0]:
+                self.sound.stop()
+            self._show_silent()
         return GLib.SOURCE_CONTINUE
+
+    # Meetings. They come on top of the user's own Silent and Do not disturb and never change
+    # those, so whatever was on before a meeting is still on after it.
+
+    def _follow_meeting(self, now):
+        before, found = self.meeting, None
+        if self.config["meetings"] and now >= self.config["meeting-skipped"]:
+            found = self.meetings.now(now, self.config["meetings-others"])
+        self.meeting = found
+        if before and self.config["meetings"] and now >= before[1] and (
+                not found or found[0] > before[0]):
+            self._meeting_over(before[0])
+
+    def _skip_meeting(self, kind):
+        if self.meeting and self.config["meetings"] == kind:
+            self._save("meeting-skipped", self.meeting[1])
+            self.meeting = None
+
+    @property
+    def _meeting_end(self):
+        return datetime.fromtimestamp(self.meeting[1]).isoformat(timespec="seconds")
+
+    def _meeting_over(self, start):
+        """Tells who called in the meantime and was not talked to since."""
+        since, settled_with, people = datetime.fromtimestamp(start).isoformat(), set(), {}
+        for h in self.book.history:  # the newest first
+            if h.when < since:
+                continue
+            key = number_key(h.number)
+            if h.direction != "missed":
+                settled_with.add(key)
+            elif key not in settled_with:
+                people.setdefault(key, (
+                    self.book.name_for(h.number) or h.name or h.number or "Private number",
+                    h.number))
+        if not people:
+            return
+        names = [name for name, _number in people.values()]
+        note = Gio.Notification.new(
+            f"{names[0]} called during your meeting" if len(names) == 1
+            else f"{len(names)} people called during your meeting")
+        if len(names) > 1:
+            note.set_body(", ".join(names[:3]) + (
+                f" and {len(names) - 3} more" if len(names) > 3 else ""))
+        note.set_priority(Gio.NotificationPriority.LOW if self.quiet and quiet_until(
+            self.config, datetime.now()) else Gio.NotificationPriority.HIGH)
+        note.set_default_action("app.open")
+        number = next(iter(people.values()))[1]
+        if len(names) == 1 and number:
+            note.add_button_with_target("Call back", "app.dial", GLib.Variant("s", number))
+        alert = f"meeting{start}"
+        self._save("missed-alerts", [*self.config["missed-alerts"][-19:], alert])
+        self.send_notification(alert, note)
+
+    # Silent: everything is shown, without a sound.
+
+    @property
+    def is_silent(self):
+        return self.config["silent"] or bool(
+            self.meeting and self.config["meetings"] == "silent")
+
+    @property
+    def silent_text(self):
+        """Why it is on, unless the user turned it on."""
+        return "" if self.config["silent"] or not self.is_silent else (
+            f"Meeting until {time_text(self._meeting_end, datetime.now())}")
+
+    def set_silent(self, on):
+        if not on:
+            self._skip_meeting("silent")
+        self.set_option("silent", on)
+
+    def _show_silent(self):
+        self.silent_shown = self.is_silent, self.silent_text
+        self.silent_action.set_state(GLib.Variant("b", self.is_silent))
+        self.window.show_silent(self.silent_text)
+        self.call_window.redraw()
+        self.show_tray()
 
     @property
     def quiet_text(self):
-        return "" if not self.quiet else "Do not disturb" if self.quiet == FOREVER else (
-            f"Do not disturb until {time_text(self.quiet, datetime.now())}")
+        if not self.quiet or self.quiet == FOREVER:
+            return "Do not disturb" if self.quiet else ""
+        until = time_text(self.quiet, datetime.now())
+        return (f"In a meeting until {until}" if self.meeting and self._meeting_end == self.quiet
+                and self.config["meetings"] == "quiet" else f"Do not disturb until {until}")
 
     def _gets_through(self, number):
         """Whether someone may disturb now. Favorites may, from any of their numbers."""
@@ -1032,7 +1139,7 @@ class App(Adw.Application):
         if self.can_decline_with_message(call):
             note.add_button_with_target("Message", "app.reply", target)
         self.send_notification("call" + call.path, note)
-        if not self.config["silent"] and call.state == "incoming" and not silenced:
+        if not self.is_silent and call.state == "incoming" and not silenced:
             self.sound.ring(sounds.path("ringtone", self.config["ringtone"]))
 
     def _missed(self, call):
@@ -1138,7 +1245,7 @@ class App(Adw.Application):
         page.fresh.add(key)
         page.update()
         # Not into a call: the other person would hear it too.
-        if not self.config["silent"] and self._gets_through(
+        if not self.is_silent and self._gets_through(
                 message.address) and not self.telephony.calls:
             self.sound.play(sounds.path("message-sound", self.config["message-sound"]))
         if not self.link.connected:
@@ -1437,9 +1544,9 @@ class App(Adw.Application):
                                         for line in self._call_lines(p, connected)]))
         items.append(("Turn off Do not disturb", lambda: self.set_quiet("off")) if self.quiet
                      else ("Do not disturb", lambda: self.set_quiet(FOREVER)))
-        silent = self.config["silent"]
+        silent = self.is_silent
         items.append(("Turn off Silent" if silent else "Silent",
-                      lambda: self.set_option("silent", not silent)))
+                      lambda: self.set_silent(not silent)))
         if self.passcode.is_set and not self.locked:
             items.append(("Lock now", self.lock))
         items += [None, ("Quit and stop call alerts", self._quit)]

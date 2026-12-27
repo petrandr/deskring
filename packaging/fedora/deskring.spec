@@ -32,6 +32,9 @@ Requires:       sound-theme-freedesktop
 Requires:       hicolor-icon-theme
 Requires:       adwaita-icon-theme
 Recommends:     (gnome-shell-extension-appindicator if gnome-shell)
+# The times of meetings. On openSUSE the bindings are apart from the library.
+Recommends:     (evolution-data-server if gnome-shell)
+Recommends:     (typelib(ECal) = 2.0 if (gnome-shell and libadwaita-1-0))
 
 %description
 Answer, reject and make your phone's calls over Bluetooth, using the
