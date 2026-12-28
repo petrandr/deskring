@@ -112,6 +112,12 @@ Contributions are under the project's license, the [GPL, version 3](LICENSE).
 Every change that people will notice gets a line in [CHANGELOG.md](CHANGELOG.md), under
 "Unreleased", in the same commit. Say what is different for them, not how the code does it.
 
+## Guide
+
+How a feature works is described in one place, on its page in [the guide](docs/guide.md). Update
+that page in the same commit as the feature, and link to it from elsewhere instead of repeating
+it. Installing is in the [README](README.md#install) only.
+
 ## Release
 
 Versions go up by one at the end: 0.1.0, 0.1.1, 0.1.2 and so on. In `CHANGELOG.md`, put the new

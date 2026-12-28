@@ -119,9 +119,9 @@ name? Installing Deskring replaces it, and your settings move over at the first 
 
 ### Notes for some systems
 
-Systems not listed need PipeWire 1.4, WirePlumber 0.5, GTK 4.18 and libadwaita 1.7 or newer. On plain
-GNOME, the panel icon needs the AppIndicator extension; calls work without it. openSUSE does
-not package that one, so get it from [GNOME Extensions](https://extensions.gnome.org).
+Is your system not listed? See [what it needs](docs/compatibility.md#systems). On plain GNOME,
+the panel icon needs the AppIndicator extension; calls work without it. openSUSE does not package
+that one, so get it from [GNOME Extensions](https://extensions.gnome.org).
 
 **Arch** leaves Bluetooth off until you turn it on:
 
@@ -137,27 +137,22 @@ sudo firewall-cmd --permanent --add-service=kdeconnect && sudo firewall-cmd --re
 
 ### Good to know
 
-- **On Ubuntu 24.04** the package has Bluetooth calls go through oFono, because PipeWire
-  cannot dial or answer there yet. This is for the whole computer: microphones of Bluetooth
-  headsets may not work meanwhile. Removing Deskring and restarting undoes it.
-- **With Bluetooth headphones**, some computers cannot carry the call and the headphones
-  together, and the sound breaks up. Deskring asks how the first such call sounded, and
-  uses the computer's own speakers from then on if it was bad.
-- **iPhones** have only been tried briefly: one connected and made a call, but the other person
-  could not be heard on the computer, which is being looked into. Phone notifications need
-  Android, as an iPhone does not let KDE Connect read them. How did yours do?
-  [Tell us](https://github.com/petrandr/deskring/issues).
-- **The phone is with one computer at a time.** Quit Deskring on one to use it on another.
-- **KDE Connect or GSConnect on the computer** must not run at the same time as Deskring's
-  phone notifications.
+- **On Ubuntu 24.04** the package changes how Bluetooth calls work for the whole computer:
+  microphones of Bluetooth headsets may not work meanwhile.
+  [More](docs/compatibility.md#ubuntu-2404)
+- **iPhones** have only been tried briefly, and the other person could not be heard yet.
+  [More](docs/compatibility.md#phones)
+- **Bluetooth headphones** cannot be used for calls on some computers.
+  [More](docs/sound.md#bluetooth-headphones)
+
+Something doesn't work? See [what to try](docs/troubleshooting.md).
 
 ## Privacy
 
 Contacts, call history, messages, notifications and the times of your meetings are kept in
-memory only. What is saved
-stays in your own account on the computer: settings and choices, reminders to call back until
-they are due, and the calls you choose to record. There is no tracking, and Deskring uses no
-server on the internet. [More](docs/guide.md#security).
+memory only. What is saved stays in your own account on the computer: settings and choices,
+reminders to call back until they are due, and the calls you choose to record. There is no
+tracking, and Deskring uses no server on the internet. [More](docs/privacy.md).
 
 ## Development
 
