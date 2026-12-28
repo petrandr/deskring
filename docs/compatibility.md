@@ -22,7 +22,7 @@ Ubuntu only** so far.
 | System | Package |
 |---|---|
 | Ubuntu 26.04 | yes |
-| Ubuntu 24.04 | yes, with [limits](#ubuntu-2404) |
+| Ubuntu 24.04 | yes, but [without Bluetooth microphones](#ubuntu-2404) |
 | Debian 13 | yes |
 | Fedora 43 and newer | yes |
 | openSUSE Tumbleweed | yes |
@@ -34,9 +34,18 @@ How to install it on each is in the [README](../README.md#install).
 
 ### Ubuntu 24.04
 
-The package has Bluetooth calls go through oFono, because PipeWire cannot dial or answer there
-yet. This is for the whole computer: microphones of Bluetooth headsets may not work meanwhile.
-Removing Deskring and restarting undoes it.
+> [!WARNING]
+> While Deskring is installed, the microphones of Bluetooth headsets and earbuds do not work in
+> any app on this computer, also when Deskring is not running. They only play sound.
+
+**Why:** the PipeWire of Ubuntu 24.04 cannot dial or answer calls, so the package has all Bluetooth
+calls go through oFono instead. PipeWire can only use one of the two for the whole computer, and
+oFono does not offer headsets what their microphone needs.
+
+**What still works:** the computer's own microphone, and wired or USB headsets.
+
+**To undo it,** remove Deskring and restart. On Ubuntu 26.04 PipeWire handles phone calls itself, so
+Deskring does not change this there.
 
 ## Bluetooth headphones
 

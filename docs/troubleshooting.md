@@ -29,6 +29,11 @@ If that is not it, save a [problem report](#save-a-problem-report).
   there.
 - **Others hear themselves:** check that [echo cancellation](sound.md#echo) is on.
 
+## A Bluetooth headset's microphone stopped working
+
+On Ubuntu 24.04 this comes with Deskring, in every app. See [why, and how to undo
+it](compatibility.md#ubuntu-2404).
+
 ## Phone notifications do not arrive
 
 - They need Android and the KDE Connect app on the phone.

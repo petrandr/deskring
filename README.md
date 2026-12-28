@@ -59,6 +59,16 @@ and no cloud: everything stays between the phone and the computer.
 You need a computer with Linux and Bluetooth, and a smartphone. Deskring is made and tested with
 Android. iPhones connect too, but are [new to it](#good-to-know).
 
+> [!WARNING]
+> **Ubuntu 24.04: Deskring turns off the microphones of Bluetooth headsets and earbuds.**
+>
+> This is for the whole computer and **every app, online meetings too**, for as long as Deskring
+> is installed, even when it is not running. You still hear sound in them. The computer's own
+> microphone and wired or USB headsets keep working.
+>
+> To undo it, remove Deskring and restart. Ubuntu 26.04 does not have this limit.
+> [Why this happens](docs/compatibility.md#ubuntu-2404)
+
 1. Add Deskring's package source and install it. It then updates with the rest of the system.
 
    **Ubuntu 26.04 and Debian 13**
@@ -68,7 +78,7 @@ Android. iPhones connect too, but are [new to it](#good-to-know).
    sudo apt update && sudo apt install deskring
    ```
 
-   **Ubuntu 24.04** (restart afterwards)
+   **Ubuntu 24.04** (restart afterwards). **Turns off Bluetooth microphones, see the warning above.**
 
    ```bash
    sudo wget -O /etc/apt/sources.list.d/deskring.sources https://petrandr.github.io/deskring/apt/deskring-ubuntu24.04.sources
@@ -137,9 +147,8 @@ sudo firewall-cmd --permanent --add-service=kdeconnect && sudo firewall-cmd --re
 
 ### Good to know
 
-- **On Ubuntu 24.04** the package changes how Bluetooth calls work for the whole computer:
-  microphones of Bluetooth headsets may not work meanwhile.
-  [More](docs/compatibility.md#ubuntu-2404)
+- **On Ubuntu 24.04** the microphones of Bluetooth headsets and earbuds do not work in any app
+  while Deskring is installed. [More](docs/compatibility.md#ubuntu-2404)
 - **iPhones** have only been tried briefly, and the other person could not be heard yet.
   [More](docs/compatibility.md#phones)
 - **Bluetooth headphones** cannot be used for calls on some computers.
