@@ -6,6 +6,7 @@ from ..audio import sounds
 from ..away import CLEAR_AFTER
 from ..edition import DEV, NAME, OTHER_NAME
 from ..reminders import time_text
+from .mictest import MicrophoneTest
 
 LOCK_AFTER = (("1 minute", 1), ("5 minutes", 5), ("15 minutes", 15), ("30 minutes", 30),
               ("Only when closed or screen locks", 0))
@@ -300,6 +301,12 @@ class Preferences(Adw.PreferencesDialog):
         self.sounds.add(self.message_sound)
         self.sounds.add(self._switch("Keypad sounds", "", app.config["key-sounds"],
                                      lambda on: app.set_option("key-sounds", on)))
+        test = Adw.ActionRow(title="Test your microphone",
+                             subtitle="Hear what others hear, without calling anyone")
+        button = Gtk.Button(label="Test", valign=Gtk.Align.CENTER)
+        button.connect("clicked", lambda *_: MicrophoneTest(app).present(self))
+        test.add_suffix(button)
+        self.sounds.add(test)
         self.connect("closed", lambda *_: app.sound.stop_playing())
 
         quiet = Adw.PreferencesGroup(

@@ -34,6 +34,7 @@ from .formerly import move_over  # noqa: E402
 from .phone.ofono import OFono, RESTART, phone_service, restart_needed  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
+from .audio.level import LevelWatch, lower  # noqa: E402
 from .audio.players import Players  # noqa: E402
 from .phone.phones import Phones  # noqa: E402
 from .ui import pictures  # noqa: E402
@@ -191,6 +192,7 @@ class App(Adw.Application):
         self.talks = Talks()
         self.sound = Sound(enabled=not self.testing)
         self.echo = EchoCanceller()
+        self.level = LevelWatch()
         self.recordings = Recordings(
             os.path.join(GLib.get_user_data_dir(), FOLDER, "recordings"))
         self.recorder = Recorder(silence if self.testing else pw_record)
@@ -569,6 +571,7 @@ class App(Adw.Application):
         self.sound.stop()
         self.sound.set_muted(False)
         self.echo.stop()
+        self.level.stop()
         self.players.resume(at_once=True)
         self.quit()
 
@@ -945,6 +948,7 @@ class App(Adw.Application):
             self.routed = {}
             self.checked_speakers = self.away_since = None
             self.echo.stop()
+            self.level.stop()
             self.report.end()
             self._ask_how_it_sounded()
             return GLib.SOURCE_REMOVE
@@ -976,7 +980,7 @@ class App(Adw.Application):
             for speaker in audio.speakers_in_use:
                 self.sound.if_silent(speaker, lambda: self.tell(
                     "The speaker for this call is muted, so you will not hear it"))
-        self.call_window.show_devices(audio)
+        self.call_window.show_devices(audio, self._sound_is_away(audio))
         self.report.look(objects, audio, self.telephony.calls, self.config["echo-cancel"])
         self._show_sound_problem(objects, audio)
         return GLib.SOURCE_CONTINUE
@@ -995,6 +999,10 @@ class App(Adw.Application):
         """The most serious one, for as long as it lasts."""
         used = headphones.in_call(objects, audio.speaker_name)
         speaker = headphones.wired_speaker(audio.speakers)
+        percent, microphone = audio.microphone_volume, audio.microphone_name
+        too_loud = not self.testing and self.level.look(
+            "" if microphone.startswith("bluez_") else microphone, percent,
+            any(c.state == "active" for c in self.telephony.calls) and not self.sound.muted)
         if self._sound_is_away(audio):
             problem = ("The sound of this call is on your phone. To move it here, choose this "
                        "computer under Audio or Bluetooth on the phone's call screen",)
@@ -1004,6 +1012,10 @@ class App(Adw.Application):
         elif audio.turned_down and not self.sound.muted:
             problem = ("Your microphone's volume is zero, so the other person cannot hear you. "
                        "Turn it up in the sound settings",)
+        elif too_loud and percent:
+            problem = (f"Your microphone is too loud, at {percent}%. It distorts your voice and "
+                       "you may sound far away", "Lower it",
+                       lambda: self._lower_microphone(audio))
         elif speaker and (text := headphones.warning(used, self.config["headphones"])):
             problem = text, "Use speakers", lambda: self.choose_device("speaker", speaker)
         else:
@@ -1015,6 +1027,14 @@ class App(Adw.Application):
     def _unmute(self, nodes):
         if not self.sound.unmute(nodes):
             self.tell("Could not unmute the microphone. Try the system's sound settings")
+        self._follow_audio_soon()
+
+    def _lower_microphone(self, audio):
+        percent = lower(audio.microphone_volume)
+        if self.sound.set_volume(audio.microphones_in_use[0], percent):
+            self.call_window.show_warning("")
+        else:
+            self.tell("Could not lower the microphone. Try the system's sound settings")
         self._follow_audio_soon()
 
     def _ask_how_it_sounded(self):

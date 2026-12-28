@@ -9,11 +9,17 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
 - **Several phones:** connect another phone from the Connection window, without a reset, and choose
   there which one Deskring uses. The others stay paired and are left alone. Preferences,
   recordings and the passcode stay, and each phone keeps its own notifications pairing.
+- **Test your microphone,** in Preferences under Sounds: speak for a few seconds and hear what
+  others hear, without calling anyone. It says if the microphone is too loud or too quiet.
+- **A warning during a call** when the microphone is so loud that it distorts your voice, with a
+  button to lower it.
 - **Letters beside the contacts:** click one, or drag along them, to jump to the names that start
   with it.
 
 ### Changed
 
+- The call window names the speaker and the microphone that are in use, instead of "Automatic",
+  and says when the sound is on your phone.
 - Contacts scroll smoothly, also when there are hundreds of them. Calls got the same improvement.
 - Names with an accent are now listed with the others of their letter, and names that start with
   a number or a symbol are at the end.

@@ -67,6 +67,9 @@ class Audio:
     muted: list = field(default_factory=list)  # what keeps our voice from the call
     turned_down: bool = False     # the same, but by a volume of zero
     speaker_name: str = ""        # the one in use
+    microphone_name: str = ""     # the same
+    microphone_volume: int | None = None  # its percentage
+    system_speaker: str = ""      # the one chosen in the system
 
 
 def dump():
@@ -84,12 +87,13 @@ def volume(info):
     return round(100 * max(levels) ** (1 / 3)) if levels else None, bool(props.get("mute"))
 
 
-def _system_microphone(objects):
+def _chosen(objects, key):
+    """The system's choice, by name: key is "sink" or "source"."""
     for o in objects:
         if o.get("type", "").endswith(":Metadata") and \
                 (o.get("props") or {}).get("metadata.name") == "default":
             for entry in o.get("metadata") or []:
-                if entry.get("key") == "default.audio.source" and \
+                if entry.get("key") == "default.audio." + key and \
                         isinstance(entry.get("value"), dict):
                     return entry["value"].get("name", "")
     return ""
@@ -126,7 +130,7 @@ def read(objects):
     speakers = sorted({n["input-node-id"] for n in links
                        if n.get("output-node-id") in out and n.get("input-node-id") in nodes
                        and nodes[n["input-node-id"]].get("media.class") == "Audio/Sink"})
-    found, chosen = devices("Audio/Source"), _system_microphone(objects)
+    found, chosen = devices("Audio/Source"), _chosen(objects, "source")
     volumes = [(i, *volume(o.get("info") or {})) for o in objects
                if (i := o["id"]) in microphones or i in into]
     return Audio(
@@ -137,7 +141,10 @@ def read(objects):
         next((d.name for d in found if d.name == chosen and not d.bluetooth), ""),
         [i for i, _percent, muted in volumes if muted],
         any(percent == 0 for _i, percent, _muted in volumes),
-        nodes[speakers[0]].get("node.name", "") if speakers else "")
+        nodes[speakers[0]].get("node.name", "") if speakers else "",
+        nodes[min(microphones)].get("node.name", "") if microphones else "",
+        next((percent for i, percent, _m in volumes if i in microphones), None),
+        _chosen(objects, "sink"))
 
 
 def route(stream, device_name):

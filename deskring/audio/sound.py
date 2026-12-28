@@ -144,6 +144,14 @@ class Sound:
         """What was muted elsewhere, as with a key of the keyboard."""
         return self._set_mute(nodes, False)
 
+    def set_volume(self, node, percent):
+        """Returns whether that worked."""
+        try:
+            return self.enabled and subprocess.run(
+                ["wpctl", "set-volume", str(node), f"{percent}%"], timeout=5).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
     def set_muted(self, muted):
         """Mutes the microphone the call is using. Returns whether that worked."""
         if muted == self.muted:

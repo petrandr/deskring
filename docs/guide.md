@@ -89,8 +89,9 @@ Without it, Preferences says so.
 ## Sound
 
 The call window has a Speaker and a Microphone choice. They can be changed during a
-call and are remembered on each computer. "Automatic" is the speaker and the microphone
-chosen in the system's sound settings. A Bluetooth microphone is left out, as it often breaks
+call and are remembered on each computer. The buttons name what is in use; "This computer" is
+what is built in, and "Your phone" means that the phone has kept the sound. "As in the sound
+settings" is the speaker and the microphone chosen in the system. A Bluetooth microphone is left out, as it often breaks
 up the call; one of the computer's own is used then. On first start, Deskring sets that one up
 for WirePlumber too, for the first moment of a call.
 
@@ -108,6 +109,19 @@ Connection > Calls in headphones. A second Bluetooth adapter for the headphones 
 The speakers' sound reaches the microphone, so the other person would hear themselves.
 During calls Deskring runs PipeWire's echo canceller between the microphone and the call
 (`deskring/audio/echo.py`). Preferences > Echo cancellation turns it off.
+
+### How you sound
+
+A microphone that is turned up too far reaches its limit. That distorts your voice and picks up
+the whole room, so you sound far away. The call window warns when this happens for a few seconds
+and offers to lower the microphone, which changes it for other apps too. Deskring never changes
+its volume by itself. For this it listens to how loud the microphone is during a call; nothing of
+it is kept.
+
+Preferences > Sounds > Test your microphone records you for 6 seconds, as others would hear you,
+and plays it back. The recording stays in memory until the window is closed. The phone and its
+network can still change the sound of a real call. The keys of a laptop are close to its
+microphone, and lowering it does not hide them: mute it while typing, or use a headset.
 
 ### Ringtone and message sound
 

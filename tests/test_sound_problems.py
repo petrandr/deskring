@@ -40,9 +40,9 @@ class SoundProblemsTest(unittest.TestCase):
         self.now = 100
         self.app = mock.Mock(
             testing=False, routed={}, recorded=None, away_since=None,
-            sound=mock.Mock(muted=False),
+            sound=mock.Mock(muted=False), level=mock.Mock(**{"look.return_value": False}),
             config={"speaker": "", "microphone": "", "echo-cancel": False, "headphones": {}})
-        for name in ("_sound_is_away", "_show_sound_problem", "_unmute"):
+        for name in ("_sound_is_away", "_show_sound_problem", "_unmute", "_lower_microphone"):
             setattr(self.app, name, getattr(App, name).__get__(self.app))
 
     def follow(self, found, state="active"):
@@ -83,11 +83,25 @@ class SoundProblemsTest(unittest.TestCase):
         self.assertEqual(self.follow(objects(muted=[2])), "")
         self.assertEqual(self.follow(objects(volume=0)), "")
 
+    def test_too_loud(self):
+        self.app.level.look.return_value = True
+        self.assertIn("too loud, at 100%", self.follow(objects()))
+        self.app.level.look.assert_called_with(MIC, 100, True)
+        self.app.call_window.show_warning.call_args[0][2]()
+        self.app.sound.set_volume.assert_called_once_with(2, 65)
+        self.assertIn("is muted", self.follow(objects(muted=[2])))  # that matters more
+        self.follow(objects(), "held")
+        self.app.level.look.assert_called_with(MIC, 100, False)
+        self.app.config["microphone"] = BUDS
+        self.follow(objects(in_use=BUDS))  # a headset sets its own level
+        self.assertEqual(self.app.level.look.call_args[0][0], "")
+
     def test_the_phone_keeps_the_sound(self):
         away = objects(voice=False)
         self.assertEqual(self.follow(away), "")  # it may still come
         self.now += AWAY_SECONDS
         self.assertIn("is on your phone", self.follow(away))
+        self.assertTrue(self.app.call_window.show_devices.call_args[0][1])
         self.assertEqual(self.follow(objects()), "")
         self.assertEqual(self.follow(away), "")
         self.now += AWAY_SECONDS

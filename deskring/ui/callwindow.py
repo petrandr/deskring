@@ -39,6 +39,11 @@ def control(icon, label, on_click, css=("control",), toggled=None):
     return box
 
 
+def plain_name(device):
+    """Not every phone user knows what "Built-in Audio" is."""
+    return "This computer" if device.label == "Built-in Audio" else device.label
+
+
 class DevicePicker(Gtk.MenuButton):
     """Chooses a speaker or microphone. The first entry leaves it to the system."""
     def __init__(self, app, kind, icon):
@@ -48,30 +53,36 @@ class DevicePicker(Gtk.MenuButton):
         self._state = None
         face = Gtk.Box(spacing=8)
         face.append(Gtk.Image(icon_name=icon))
-        self.name = Gtk.Label(label="Automatic", ellipsize=3, max_width_chars=13)
+        self.name = Gtk.Label(label="This computer", ellipsize=3, max_width_chars=13)
         face.append(self.name)
         self.set_child(face)
         self.options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_popover(Gtk.Popover(child=self.options, css_classes=["menu"]))
 
-    def show_devices(self, devices):
+    def show_devices(self, devices, used, away=False):
+        """used: the name of the one that is used now. away: the phone has the sound."""
         names = [d.name for d in devices]
         wanted = self.app.config[self.kind]
         wanted = wanted if wanted in names else ""
-        if (devices, wanted) == self._state:
+        if (devices, wanted, used, away) == self._state:
             return
-        self._state = (devices, wanted)
+        self._state = (devices, wanted, used, away)
+        using = next((plain_name(d) for d in devices if d.name == (wanted or used)), "")
+        self.name.set_label("Your phone" if away else using or "This computer")
+        self.set_tooltip_text(f"{self.kind.capitalize()}: {self.name.get_label()}")
         while child := self.options.get_first_child():
             self.options.remove(child)
         self.options.append(Gtk.Label(label=self.kind.capitalize(), xalign=0, margin_start=12,
                                       margin_top=6, margin_bottom=6, css_classes=["heading"]))
-        for name, label, bluetooth in [("", "Automatic", False)] + [
-                (d.name, d.label, d.bluetooth) for d in devices]:
+        system = next((plain_name(d) for d in devices if d.name == used), "")
+        for name, label, note in [("", "As in the sound settings", "" if wanted else system)] + [
+                (d.name, plain_name(d), "If the call breaks up, choose another"
+                 if d.bluetooth else "") for d in devices]:
             row = Gtk.Box(spacing=12)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
             text.append(Gtk.Label(label=label, xalign=0))
-            if bluetooth:
-                text.append(Gtk.Label(label="If the call breaks up, choose another", xalign=0,
+            if note:
+                text.append(Gtk.Label(label=note, xalign=0,
                                       css_classes=["caption", "dim-label"]))
             row.append(text)
             row.append(Gtk.Image(icon_name="object-select-symbolic",
@@ -79,14 +90,13 @@ class DevicePicker(Gtk.MenuButton):
             button = Gtk.Button(child=row, css_classes=["flat"])
             button.connect("clicked", lambda _b, n=name: self._choose(n))
             self.options.append(button)
-            if name == wanted:
-                self.name.set_label(label)
 
     def _choose(self, name):
         self.popdown()
         self.app.choose_device(self.kind, name)
         if self._state:
-            self.show_devices(self._state[0])
+            devices, _wanted, used, away = self._state
+            self.show_devices(devices, used, away)
 
 
 class CallWindow(Adw.Window):
@@ -135,9 +145,11 @@ class CallWindow(Adw.Window):
         self.set_content(view)
         GLib.timeout_add_seconds(1, self._tick)
 
-    def show_devices(self, audio):
-        self.speaker.show_devices(audio.speakers)
-        self.microphone.show_devices(audio.microphones)
+    def show_devices(self, audio, away=False):
+        self.speaker.show_devices(audio.speakers, audio.speaker_name or audio.system_speaker,
+                                  away)
+        self.microphone.show_devices(
+            audio.microphones, audio.microphone_name or audio.system_microphone, away)
         # Moving to another microphone would briefly let a muted voice through.
         self.microphone.set_sensitive(not self.app.sound.muted)
 

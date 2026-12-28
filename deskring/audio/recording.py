@@ -35,13 +35,18 @@ def node_name(side):
     return f"deskring-recorder-{side}"
 
 
-def pw_record(side):
-    """Captures nothing until it is linked. setpriv: it must not outlive the app."""
+def capture(name, target, channels=2):
+    """Records target, a node's name, or nothing until it is linked for "0". setpriv: it must
+    not outlive the app."""
     # Before 1.4 there is no --raw: "-" alone gives raw samples.
     raw = ["--raw"] if version() >= (1, 4) else []
-    return ["setpriv", "--pdeathsig", "TERM", "pw-record", *raw, "--format", "s16", "--rate", str(RATE), "--channels", "2", "--target", "0", "--latency", "none",
-            "-P", "{ node.name = %s, node.description = \"Deskring recording\" }"
-            % node_name(side), "-"]
+    return ["setpriv", "--pdeathsig", "TERM", "pw-record", *raw, "--format", "s16", "--rate", str(RATE), "--channels", str(channels), "--target", target,
+            "--latency", "none",
+            "-P", "{ node.name = %s, node.description = \"Deskring recording\" }" % name, "-"]
+
+
+def pw_record(side):
+    return capture(node_name(side), "0")
 
 
 def silence(_side):
