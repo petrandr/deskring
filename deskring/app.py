@@ -61,6 +61,7 @@ PHONE_SECONDS = 5  # for the phone's own notification of a message to come
 AWAY_SECONDS = 4  # without sound here, in which an answered call may still bring it
 DEFAULTS = {"silent": False, "ringtone": "classic", "message-sound": "notes",  # see sounds.py
             "own-sounds": {},  # the names of the user's own files
+            "phone": "",  # the Bluetooth address of the one to use, once one was chosen
             "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": False,
             "away-lock": False, "away-clear": 0,  # minutes, see away.py
@@ -207,12 +208,13 @@ class App(Adw.Application):
         self.bluetooth = Bluetooth(system)
         self.bluetooth.connect("asked", self._phone_asked)
         self.bluetooth.connect("lost", lambda _b, phone: self.phones.lost(phone))
-        self.bluetooth.listen(lambda: self.phones.paired)
+        self.bluetooth.listen(lambda: self.phones.wanted)
         session = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.meetings = Meetings(HERE)
         if self.config["meetings"] and not self.testing:
             self.meetings.start()
         self.telephony = phone_service(session, system)
+        self._follow_choice()
         self.players = Players(session)
         self.tray = Tray(session, APP_ID, NAME, ICON, self.window_present)
         self.link = PhoneLink(
@@ -545,6 +547,7 @@ class App(Adw.Application):
                                   only_if=self.config["bluetooth-name"])
         self.phones.batteries.clear()
         self.config = dict(DEFAULTS)
+        self._follow_choice()
         try:
             os.unlink(self.config_path)
         except FileNotFoundError:
@@ -871,6 +874,8 @@ class App(Adw.Application):
 
     def _calls_changed(self, _telephony):
         calls = self.telephony.calls
+        for address in self.telephony.others.values():
+            self.phones.leave(address)
         if calls and not self.audio_timer:
             self.audio_timer = GLib.timeout_add(1000, self._follow_audio)
             self._follow_audio()
@@ -1360,7 +1365,64 @@ class App(Adw.Application):
 
     # Phone connection
 
+    @property
+    def phone_address(self):
+        """Of the phone that is used, whether or not it is connected."""
+        return next(iter(self.telephony.gateways.values()), "") or next(
+            (p.address for p in self.phones.wanted), "")
+
+    def _follow_choice(self):
+        chosen, paired = self.config["phone"], self.phones.paired
+        self.phones.choose(chosen)
+        # One that was removed in the computer's settings must not keep the others out.
+        there = not paired or any(p.address == chosen for p in paired)
+        self.telephony.use(chosen if there else "")
+
+    def use_phone(self, address, before=None):
+        """From now on this phone, and not the one used before. Returns whether it is so."""
+        if self.telephony.calls:
+            self.tell("End the call first, to change the phone")
+            return False
+        before = self.phone_address if before is None else before
+        if self.config["phone"] != address:
+            self._save("phone", address)
+        self.phones.choose(address)
+        self.telephony.use(address)
+        if before != address:
+            self.connecting = ""
+            self.link.switch(before, address)
+            self._forget_phone_data()
+            self._forget_notifications()
+            self.phone_texts.clear()
+        return True
+
+    def switch_phone(self, address):
+        if address != self.phone_address and self.use_phone(address):
+            self.connect_phones(manual=True)
+
+    def remove_phone(self, phone):
+        """Unpairs it. If it was in use, another paired one takes its place."""
+        if self.telephony.calls:
+            return self.tell("End the call first, to remove a phone")
+        used = phone.address == self.phone_address
+
+        def done(error):
+            if error:
+                return self.tell(f"Could not remove {phone.name}: {error}")
+            self.link.forget(phone.address)
+            if used:
+                self.link.unpair()
+                self._forget_phone_data()
+                others = [p for p in self.phones.paired if p.address != phone.address]
+                if others:
+                    self.use_phone(others[0].address, before="")
+                else:
+                    self._save("phone", "")
+                    self._follow_choice()
+        self.phones.forget([phone], done)
+
     def _phones_changed(self, _phones):
+        self._follow_choice()
         self._show_status()
         self._reconnect()
 
@@ -1407,13 +1469,15 @@ class App(Adw.Application):
             self.emit("state-changed")
 
         def failed(text, phone):
+            if phone not in self.phones.wanted:
+                return  # another one was chosen meanwhile
             self.connecting = ""
             self.emit("state-changed")
             if phone.address in self.phones.forgotten:
                 self.connect_phone_dialog()
             elif not self.bluetooth.running:  # the pairing window tries again itself
                 self.tell(f"Could not connect to {phone.name}: {text}")
-        for phone in self.phones.paired:
+        for phone in self.phones.wanted:
             if manual:
                 self.connecting = phone.name
             elif phone.address in self.phones.forgotten:
@@ -1444,11 +1508,13 @@ class App(Adw.Application):
             return "Loading messages from your phone…"
         return ""
 
-    def connect_phone_dialog(self):
+    def connect_phone_dialog(self, another=False):
+        """another: to use one instead of the phone that is paired already"""
         if not self.locked and not (  # there already, or the setup is showing one
                 isinstance(self.window.get_visible_dialog(), PanelDialog)
                 or self.bluetooth.running):
-            PanelDialog("Connect phone", ConnectPanel(self)).present(self.window)
+            PanelDialog("Use another phone" if another else "Connect phone",
+                        ConnectPanel(self, another)).present(self.window)
 
     def _phone_asked(self, _bluetooth, phone):
         """The phone removed the pairing and, as the two connected, offers a new one."""
@@ -1470,8 +1536,8 @@ class App(Adw.Application):
             self.connect_phone_dialog()
 
     def _forgotten(self):
-        """Whether no paired phone knows this computer any more."""
-        return {p.address for p in self.phones.paired} <= self.phones.forgotten
+        """Whether the phone, or none of them, knows this computer any more."""
+        return {p.address for p in self.phones.wanted} <= self.phones.forgotten
 
     def _show_status(self):
         self.show_tray()

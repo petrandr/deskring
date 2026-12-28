@@ -6,6 +6,7 @@ Nothing listens unless a phone is paired or the pairing window is open, and once
 phone is paired only that phone's certificate is accepted."""
 import base64
 from dataclasses import dataclass
+import glob
 import hashlib
 import json
 import os
@@ -304,6 +305,14 @@ class PhoneLink(GObject.Object):
         self._timer = self._pair_timer = 0
         self._last_answer = {}
         self._paired_path = os.path.join(folder, "phone.json")
+        self._read_paired()
+        Gio.NetworkMonitor.get_default().connect("network-changed", lambda *_: (
+            self._service and GLib.timeout_add_seconds(
+                2, lambda: self._announce() and False)))
+        if self.paired:
+            self._listen()
+
+    def _read_paired(self):
         try:
             with open(self._paired_path) as f:
                 data = json.load(f)
@@ -312,11 +321,6 @@ class PhoneLink(GObject.Object):
                 self.paired["certificate"], -1)
         except (OSError, ValueError, KeyError, TypeError, GLib.Error):
             self.paired = self._paired_certificate = None
-        Gio.NetworkMonitor.get_default().connect("network-changed", lambda *_: (
-            self._service and GLib.timeout_add_seconds(
-                2, lambda: self._announce() and False)))
-        if self.paired:
-            self._listen()
 
     # What the app uses
 
@@ -370,10 +374,45 @@ class PhoneLink(GObject.Object):
         self._stop()
         self.emit("changed")
 
+    # Several phones, of which one is used at a time. Here a phone is its Bluetooth address:
+    # that is how the app knows it, and its pairing in this class has nothing to do with it.
+
+    def _kept_path(self, phone):
+        return os.path.join(self.folder, f"phone-{phone.replace(':', '')}.json")
+
+    def switch(self, before, after):
+        """Keeps the pairing of the phone used before for its return, and takes up the one
+        that the other phone had."""
+        self.look(False)
+        if before and self.paired:
+            os.replace(self._paired_path, self._kept_path(before))
+        if before or not self.paired:
+            try:
+                os.replace(self._kept_path(after), self._paired_path)
+            except FileNotFoundError:
+                pass
+        self._read_paired()
+        for peer in list(self.peers):
+            if not self.is_paired_with(peer):
+                peer.close()
+        self._stop()
+        if self.paired:
+            self._listen()
+        self.emit("changed")
+
+    def forget(self, phone):
+        """The kept pairing of a phone that is not in use."""
+        try:
+            os.unlink(self._kept_path(phone))
+        except FileNotFoundError:
+            pass
+
     def reset(self):
         """Unpairs and drops this computer's own identity: next time it is a new device."""
         self.look(False)
         self.unpair()
+        for path in glob.glob(os.path.join(glob.escape(self.folder), "phone-*.json")):
+            os.unlink(path)
         try:
             os.unlink(os.path.join(self.folder, "identity.json"))
         except FileNotFoundError:

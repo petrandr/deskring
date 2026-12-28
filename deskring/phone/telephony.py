@@ -38,6 +38,9 @@ class Telephony(GObject.Object):
         self.available = False
         self.gateways = {}  # object path -> Bluetooth address
         self.calls = []
+        self.only = ""  # the address of the phone to use, or "" for any
+        self.others = {}  # like gateways: phones that connected, but are not to be used
+        self._found = {}, []
         self.batteries = {}  # Bluetooth address -> percentage, where the service knows it
         self._busy = self._dirty = False
         self._epoch = 0
@@ -56,7 +59,19 @@ class Telephony(GObject.Object):
         self._epoch += 1
         self._busy, self._tries = False, 0
         self.available = False
-        self.gateways, self.calls = {}, []
+        self._take({}, [])
+
+    def use(self, address):
+        """From now on only the phone with this address, or any if it is ""."""
+        if address != self.only:
+            self.only = address
+            self._take(*self._found)
+
+    def _take(self, gateways, calls):
+        self._found = gateways, calls
+        self.gateways = {p: a for p, a in gateways.items() if self.only in ("", a)}
+        self.others = {p: a for p, a in gateways.items() if p not in self.gateways}
+        self.calls = [c for c in calls if c.gateway not in self.others]
         self.emit("changed")
 
     # Every signal triggers a full re-read, so state cannot drift from the service.
@@ -79,8 +94,7 @@ class Telephony(GObject.Object):
                 self._tries = 0
             if self._dirty:
                 return self.refresh()
-            self.gateways, self.calls = gateways, calls
-            self.emit("changed")
+            self._take(gateways, calls)
         self._read(done)
 
     def _read(self, done):

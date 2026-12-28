@@ -37,6 +37,13 @@ not while Deskring is locked.
 Click the phone's name at the bottom of the sidebar, or Menu > Connection, to see how the
 phone is connected and what was loaded from it.
 
+Several phones can be paired, under Phones in that window; Deskring uses one at a time. "Use
+another phone" pairs a new one, "Use" goes back to one that is paired already, and the bin
+removes one. Changing the phone clears the contacts, calls, messages and notifications shown and
+loads those of the other. Preferences, recordings and favorites changed in Deskring stay. Phone
+notifications have to be set up once for each phone. When a phone that is not in use connects by
+itself, Deskring ends its connection for calls, so they stay on that phone.
+
 The phone's battery is shown next to its name. With phone notifications set up, that is the
 exact level and whether the phone is charging. Without them it is a rough one, such as ~40%:
 over Bluetooth, phones tell it in steps of 20. A connected phone only tells it when it changes,

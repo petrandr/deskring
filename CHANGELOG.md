@@ -6,6 +6,9 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
 
 ### Added
 
+- **Several phones:** connect another phone from the Connection window, without a reset, and choose
+  there which one Deskring uses. The others stay paired and are left alone. Preferences,
+  recordings and the passcode stay, and each phone keeps its own notifications pairing.
 - **Letters beside the contacts:** click one, or drag along them, to jump to the names that start
   with it.
 

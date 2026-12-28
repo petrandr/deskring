@@ -82,6 +82,25 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(self.next(phone, "kdeconnect.notification.request"), {"request": True})
         return phone
 
+    def test_each_phone_keeps_its_pairing(self):
+        one, other = "00:00:00:00:00:01", "00:00:00:00:00:03"
+        self.pair()
+        first = self.link.paired
+        self.link.switch(one, other)
+        self.assertEqual((self.link.paired, self.link.connected, self.link._service),
+                         (None, None, None))
+        self.link.switch(other, one)
+        self.assertEqual((self.link.paired, bool(self.link._service)), (first, True))
+        self.phone()  # it is let in again, without a new pairing
+        self.until(lambda: self.link.connected)
+        self.link.switch("", other)  # a first choice: the pairing there is stays
+        self.assertEqual(self.link.paired, first)
+        self.link.switch(one, other)
+        self.link.forget(one)
+        self.link.switch(other, one)
+        self.assertIsNone(self.link.paired)
+        self.assertEqual([f for f in os.listdir(self.link.folder) if f.startswith("phone")], [])
+
     def test_closed_until_asked(self):
         self.assertIsNone(self.link._service)
         self.link.look(True)

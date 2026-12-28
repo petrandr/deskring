@@ -7,6 +7,8 @@ from deskring.phone.phones import (BLUEZ, CALLS_PROFILE, DEVICE, MEDIA_CHANNEL,
 
 ADAPTER = "/org/bluez/hci0"
 PHONE, BUDS = ADAPTER + "/dev_phone", ADAPTER + "/dev_buds"
+OTHER = ADAPTER + "/dev_other"  # a second phone, see add_other()
+ADDRESSES = {PHONE: "00:00:00:00:00:01", BUDS: "00:00:00:00:00:02", OTHER: "00:00:00:00:00:03"}
 XML = """<node><interface name='org.freedesktop.DBus.ObjectManager'>
 <method name='GetManagedObjects'><arg direction='out' type='a{oa{sa{sv}}}'/></method></interface>
 <interface name='org.bluez.Adapter1'><method name='StartDiscovery'/><method name='StopDiscovery'/>
@@ -43,7 +45,7 @@ class FakeBluez:
         self.visible = [PHONE, "Test phone", "phone", [CALLS_PROFILE], paired]
         if paired:
             self.appear()
-        interfaces = {i.name.rpartition(".")[2]: i
+        self.interfaces = interfaces = {i.name.rpartition(".")[2]: i
                       for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
         for path, names in (("/", ["ObjectManager"]), ("/org/bluez", ["AgentManager1"]),
                             (ADAPTER, ["Adapter1", "Properties"]),
@@ -56,6 +58,12 @@ class FakeBluez:
         self.devices[self.visible[0]] = self.visible[1:]
         self.changed()
 
+    def add_other(self, paired=True):
+        for name in ("Device1", "Properties"):
+            self.bus.register_object(OTHER, self.interfaces[name], self._method, None, None)
+        self.devices[OTHER] = ["Other phone", "phone", [CALLS_PROFILE], paired]
+        self.changed()
+
     def changed(self):
         self.bus.emit_signal(None, ADAPTER, "org.freedesktop.DBus.Properties",
                              "PropertiesChanged", GLib.Variant("(sa{sv}as)", (
@@ -64,7 +72,7 @@ class FakeBluez:
     def _objects(self):
         objects = {path: {DEVICE: {
             "Paired": GLib.Variant("b", paired), "Name": GLib.Variant("s", name),
-            "Address": GLib.Variant("s", "00:00:00:00:00:0" + ("1" if path == PHONE else "2")),
+            "Address": GLib.Variant("s", ADDRESSES[path]),
             "Alias": GLib.Variant("s", name), "Icon": GLib.Variant("s", icon),
             "UUIDs": GLib.Variant("as", uuids)}}
             for path, (name, icon, uuids, paired) in self.devices.items()}

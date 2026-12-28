@@ -74,10 +74,12 @@ class Panel(Gtk.Box):
 
 
 class ConnectPanel(Panel):
-    def __init__(self, app):
+    def __init__(self, app, another=False):
+        """another: to use one instead of the phone that is paired already"""
         super().__init__()
         self.app, self.bluetooth = app, app.bluetooth
-        self.error = ""
+        self._for_another = another
+        self.error = self._chosen = self._before = ""
         self._target = None   # (address, name) while connecting
         self._deadline = self._timer = 0
         self._handlers = []
@@ -86,11 +88,13 @@ class ConnectPanel(Panel):
 
     @property
     def done(self):
-        return bool(self.app.telephony.gateways)
+        here = self.app.telephony.gateways.values()
+        return self._chosen in here if self.another else bool(here)
 
     def _start(self, *_):
         self._drawn = None
-        self.error = ""
+        self.error = self._chosen = ""  # an error, and the address of the phone to use
+        self.another, self._before = self._for_another, self.app.phone_address
         self._handlers = [(self.bluetooth, self.bluetooth.connect("changed", self._show)),
                           (self.bluetooth, self.bluetooth.connect("failed", self._failed)),
                           (self.bluetooth, self.bluetooth.connect("paired", self._paired)),
@@ -123,6 +127,9 @@ class ConnectPanel(Panel):
 
     def _connect(self, phone):
         self.error = ""
+        if not self.app.use_phone(phone.address, self._before):
+            return
+        self._chosen = self._before = phone.address
         self.app.phones.forgotten.discard(phone.address)  # until it says so again
         self._target = (phone.address, phone.name)
         self._deadline = time.monotonic() + CONNECT_SECONDS
@@ -157,6 +164,10 @@ class ConnectPanel(Panel):
             for phone in self.app.phones.paired:
                 if phone.address == self._target[0]:
                     self.app.phones.connect_phone(phone)
+
+    def _use_another(self):
+        self.another, self._chosen, self.error = True, "", ""
+        self._show()
 
     def _give_up(self, text):
         self.error, self._target = text, None
@@ -210,17 +221,21 @@ class ConnectPanel(Panel):
                       text(f"Looking for {bluetooth.again.name}…", "title-2"),
                       text("On the phone, keep Settings › Bluetooth open", "dim-label"))
         elif lost := next((p for p in bluetooth.phones
-                           if p.paired and p.address in app.phones.forgotten), None):
+                           if p.paired and p.address in app.phones.forgotten
+                           and p.address == (self._chosen if self.another
+                                             else app.phone_address)), None):
             self.draw(("lost", lost, self.error), lambda: Radar(size=170),
                       text(f"Pair {lost.name} again", "title-2"),
                       text(self.error, "error") if self.error else
                       text("The phone no longer has this computer in its list. Open "
                            "Settings › Bluetooth on the phone, then continue here.",
                            "dim-label"),
-                      self.buttons(("Pair again", ["suggested-action"],
+                      self.buttons(("Use another phone", [], self._use_another),
+                                   ("Pair again", ["suggested-action"],
                                     lambda: self._pair_again(lost))))
         else:
-            phones = bluetooth.phones
+            phones = [p for p in bluetooth.phones
+                      if not self.another or p.address != self._before]
             self.draw(("search", self.error, tuple(phones)),
                       lambda: Radar(size=150 if phones else 220),
                       text("Choose your phone" if phones else "Looking for your phone…",

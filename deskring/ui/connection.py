@@ -16,6 +16,8 @@ class ConnectionDialog(Adw.PreferencesDialog):
         self.app, self.rows = app, {}
         page = Adw.PreferencesPage()
         self.add(page)
+        self.phones, self.phone_rows, self.shown = Adw.PreferencesGroup(title="Phones"), [], None
+        page.add(self.phones)
         for title, description, rows in (
                 ("Bluetooth", "For calls, contacts and text messages",
                  ("Phone", "Status", "Battery", "Contacts and calls", "Text messages",
@@ -46,6 +48,7 @@ class ConnectionDialog(Adw.PreferencesDialog):
         self.objects = pipewire.dump()
         messages = app.messages
         handlers = [(app, app.connect("state-changed", self._show)),
+                    (app.phones, app.phones.connect("changed", self._show)),
                     (messages, messages.connect("changed", self._show))]
         self.connect("closed", lambda *_: [o.disconnect(h) for o, h in handlers])
         self._show()
@@ -55,7 +58,59 @@ class ConnectionDialog(Adw.PreferencesDialog):
         row.set_subtitle(text)
         row.set_visible(bool(text))
 
+    def _show_phones(self):
+        app = self.app
+        used, calling = app.phone_address, bool(app.telephony.calls)
+        shown = used, calling, tuple(app.phones.paired)
+        if shown == self.shown:
+            return
+        self.shown = shown
+        for row in self.phone_rows:
+            self.phones.remove(row)
+        self.phone_rows = []
+        self.phones.set_visible(bool(app.phones.paired))
+        self.phones.set_description("End the call to change the phone" if calling else
+                                    "Deskring uses one at a time and leaves the others alone")
+
+        def add(row):
+            self.phones.add(row)
+            self.phone_rows.append(row)
+
+        def button(what, run, **options):
+            found = Gtk.Button(valign=Gtk.Align.CENTER, sensitive=not calling, **options)
+            found.connect("clicked", lambda *_: run())
+            what.add_suffix(found)
+        for phone in sorted(app.phones.paired, key=lambda p: (p.name.casefold(), p.address)):
+            row = Adw.ActionRow(title=phone.name, use_markup=False,
+                                subtitle="In use" if phone.address == used else "")
+            row.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
+            if phone.address != used:
+                button(row, lambda p=phone: app.switch_phone(p.address), label="Use",
+                       tooltip_text=f"Use {phone.name} for calls and messages")
+            button(row, lambda p=phone: self._remove(p), icon_name="user-trash-symbolic",
+                   css_classes=["flat"], tooltip_text=f"Remove {phone.name}")
+            add(row)
+        another = Adw.ActionRow(title="Use another phone", use_markup=False)
+        another.add_prefix(Gtk.Image(icon_name="list-add-symbolic"))
+        button(another, lambda: (self.force_close(), app.connect_phone_dialog(another=True)),
+               label="Connect")
+        add(another)
+
+    def _remove(self, phone):
+        dialog = Adw.AlertDialog(
+            heading=f"Remove {phone.name}?",
+            body="It is removed from this computer's Bluetooth, and has to be paired again to be "
+            "used here. Your preferences and recordings stay. Nothing on the phone is deleted.")
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("remove", "Remove")
+        dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, answer: (
+            answer == "remove" and not self.app.locked and self.app.remove_phone(phone)))
+        dialog.present(self)
+
     def _show(self, *_):
+        self._show_phones()
         app, link = self.app, self.app.link
         address = next(iter(app.telephony.gateways.values()), "")
         paired = app.phones.paired

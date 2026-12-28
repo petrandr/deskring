@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
-from fake_bluez import BUDS, PHONE, FakeBluez  # noqa: E402
+from fake_bluez import ADDRESSES, BUDS, OTHER, PHONE, FakeBluez  # noqa: E402
 from fake_phone import FakePhone  # noqa: E402
 from deskring.phone.bluetooth import AGENT_PATH, Bluetooth  # noqa: E402
 from deskring.phone.contacts import (Contact, ContactBook, clean_number,  # noqa: E402
@@ -550,6 +550,46 @@ class TelephonyTest(unittest.TestCase):
         self.assertEqual(rename("", only_if="Desk")[1], "laptop")
         bluez.error = "org.bluez.Error.Failed"
         self.assertEqual(rename("Deskring"), (("Not today", "laptop", True), "laptop"))
+
+    def test_two_phones_paired(self):
+        bluez, answers, reached = FakeBluez(self.buses[0]), [], []
+        bluez.add_other()
+        phones = Phones(self.buses[1])
+        phones.connect("reached", lambda _p, name: reached.append(name))
+        self.until(lambda: len(phones.paired) == 2)
+        self.assertEqual(phones.wanted, phones.paired)  # as long as none was chosen
+        phones.choose(ADDRESSES[OTHER])
+        self.assertEqual([p.path for p in phones.paired], [OTHER, PHONE])
+        self.assertEqual([p.path for p in phones.wanted], [OTHER])
+        for phone in phones.paired:
+            phones.connect_phone(phone)
+        self.until(lambda: not phones.attempts)
+        self.assertEqual(reached, ["Other phone"])
+        phones.leave(ADDRESSES[PHONE])
+        phones.leave(ADDRESSES[PHONE])  # once is enough
+        phones.leave("00:00:00:00:00:09")
+        self.until(lambda: not phones._leaving)
+        self.assertEqual(bluez.closed, [(PHONE, CALLS_PROFILE)])
+        phones.forget([phones.paired[0]], answers.append)
+        self.until(lambda: answers and len(phones.paired) == 1)
+        self.assertEqual((answers, set(bluez.devices)), ([""], {PHONE, BUDS}))
+        self.assertEqual([p.path for p in phones.wanted], [PHONE])  # the chosen one is gone
+
+    def test_only_the_chosen_phone_calls(self):
+        one, other = "00:00:00:00:00:01", "00:00:00:00:00:03"
+        found = ({"/ag1": one, "/ag2": other},
+                 [Call("/ag1/call1", "/ag1", "1", "", "active"),
+                  Call("/ag2/call1", "/ag2", "2", "", "incoming")])
+        self.t._read = lambda done: done(*found)
+        self.t.refresh()
+        self.assertEqual((len(self.t.calls), self.t.others), (2, {}))
+        self.t.use(other)
+        self.assertEqual([c.number for c in self.t.calls], ["2"])
+        self.assertEqual((self.t.gateways, self.t.others), ({"/ag2": other}, {"/ag1": one}))
+        self.t.refresh()
+        self.assertEqual(self.t.gateways, {"/ag2": other})
+        self.t.use("")
+        self.assertEqual((self.t.gateways, self.t.others), (found[0], {}))
 
     def test_forgetting_the_phone(self):
         bluez, answers = FakeBluez(self.buses[0]), []

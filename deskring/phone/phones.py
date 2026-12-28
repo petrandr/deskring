@@ -45,7 +45,9 @@ class Phones(GObject.Object):
         self._closing = set()  # media channels
         self.forgotten = set()  # addresses of phones that no longer know this computer
         self.bus = bus
-        self.paired = []
+        self.paired = []  # the chosen one first
+        self.chosen = ""  # the address of the one to use, if there are several
+        self._leaving = set()  # paths
         self._pending = 0
         self._connecting = {}  # path -> who wants to know of a failure
         self.batteries = {}  # device path -> percentage
@@ -100,6 +102,7 @@ class Phones(GObject.Object):
                 if (d.get("Paired") and d.get("Icon") == "phone"
                         and CALLS_PROFILE in d.get("UUIDs", [])):
                     paired.append(Phone(path, d["Address"], d.get("Alias", "Phone")))
+            paired.sort(key=lambda p: p.address != self.chosen)
             self.forgotten &= {p.address for p in paired}
             if paired != self.paired:
                 self.paired = paired
@@ -146,9 +149,37 @@ class Phones(GObject.Object):
     def name_for(self, address):
         return next((p.name for p in self.paired if p.address == address), "Phone")
 
+    @property
+    def wanted(self):
+        """The chosen phone, or all of them if none was chosen or it is not paired any more."""
+        return [p for p in self.paired if p.address == self.chosen] or self.paired
+
+    def choose(self, address):
+        self.chosen = address
+        self.paired = sorted(self.paired, key=lambda p: p.address != address)
+
+    def leave(self, address):
+        """Ends the calling connection of a phone that made it by itself and is not wanted."""
+        for phone in self.paired:
+            if phone.address == address and phone.path not in self._leaving:
+                self._leaving.add(phone.path)
+
+                def done(bus, result, path=phone.path):
+                    self._leaving.discard(path)
+                    try:
+                        bus.call_finish(result)
+                    except GLib.Error:
+                        pass  # it left by itself
+                self.bus.call(BLUEZ, phone.path, DEVICE, "DisconnectProfile",
+                              GLib.Variant("(s)", (CALLS_PROFILE,)), None,
+                              Gio.DBusCallFlags.NONE, 20000, None, done)
+
     def forget_all(self, on_done):
         """Unpairs every phone, then calls on_done(error), with "" if all went well."""
-        waiting, errors = set(self.paired), []
+        self.forget(self.paired, on_done)
+
+    def forget(self, phones, on_done):
+        waiting, errors = set(phones), []
         if not waiting:
             return on_done("")
 
@@ -239,6 +270,6 @@ class Phones(GObject.Object):
                 text = next((t for key, t in ERRORS.items() if key in text), text)
                 for on_error in waiting:
                     on_error(text)
-            else:
+            elif phone in self.wanted:
                 self.emit("reached", phone.name)
         attempt()
