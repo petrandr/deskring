@@ -2,6 +2,20 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
+## Unreleased
+
+### Added
+
+- **Letters beside the contacts:** click one, or drag along them, to jump to the names that start
+  with it.
+
+### Changed
+
+- Contacts scroll smoothly, also when there are hundreds of them. Calls got the same improvement.
+- Names with an accent are now listed with the others of their letter, and names that start with
+  a number or a symbol are at the end.
+- Searching the contacts shows the results from the top.
+
 ## 0.1.7 - 2026-12-27
 
 ### Added

@@ -23,6 +23,9 @@ returned yet, and the newest messages and notifications. The check mark takes a 
 off the list. Locking keeps your place: after unlocking, the same page is open and what you
 were typing is still there. Quitting forgets it.
 
+Click a letter beside the contacts, or drag along the letters, to jump to the names that start
+with it.
+
 Contacts with a photo on the phone show it, also in calls and messages. Alerts on the desktop
 do not: GNOME saves those to disk.
 

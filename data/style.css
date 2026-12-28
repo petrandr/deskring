@@ -31,6 +31,11 @@
 .people > row:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 .people > header { padding: 14px 24px 4px 24px; font-size: 0.85em; font-weight: 700;
   color: color-mix(in srgb, currentColor 60%, transparent); }
+.letter { font-weight: 700; color: var(--accent-color); }
+.letters { font-size: 0.75em; font-weight: 600; margin: 6px 4px 6px 0; }
+.letters:hover { color: var(--accent-color); }
+.letter-bubble { min-width: 64px; min-height: 64px; border-radius: 99px; font-size: 1.9em;
+  font-weight: 700; background: var(--accent-bg-color); color: var(--accent-fg-color); }
 .row-call { color: var(--accent-color); opacity: 0.55; transition: opacity 120ms; }
 row:hover .row-call, .row-call:focus-visible { opacity: 1; }
 row:hover .row-call { background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent); }

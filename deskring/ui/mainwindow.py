@@ -7,6 +7,7 @@ from .callwindow import keypad
 from .compat import choice, spinner
 from ..phone.contacts import clean_number, digits, number_key
 from .homepage import FAVORITES, HomePage, calls_to_return
+from .letters import LetterStrip, letter_of, plain
 from .lockpage import LockPage
 from .messagespage import MessagesPage, NewMessageDialog
 from .notifications import NotificationsPage
@@ -73,10 +74,11 @@ def contact_items(book):
     for c in book.contacts:
         people.setdefault(c.name, []).append((c.number, c.kind))
     items, letters = [], {}
-    for order, (name, numbers) in enumerate(people.items()):
+    for order, (name, numbers) in enumerate(sorted(
+            people.items(), key=lambda p: (letter_of(p[0]) == "#", plain(p[0])))):
         # The same number is often stored twice, written differently.
         numbers = list({number_key(n): (n, k) for n, k in reversed(numbers)}.values())[::-1]
-        letter = name[:1].upper() if name[:1].isalpha() else "#"
+        letter = letter_of(name)
         number, kind = numbers[0]
         subtitle = (f"{len(numbers)} numbers" if len(numbers) > 1
                     else " · ".join(filter(None, (kind, number))))
@@ -92,6 +94,7 @@ class MainWindow(Adw.ApplicationWindow):
                          hide_on_close=True)
         self.app = app
         self.focus_before = self.new_message = None  # from before the lock
+        self.lettered = set()  # the filled rows of Contacts
         self.stack = Adw.ViewStack(vexpand=True)
         self.quiet_menu, self.quiet_buttons, self.quiet_shown = Gio.Menu(), [], None
         self.notifications = NotificationsPage(app)
@@ -440,16 +443,21 @@ class MainWindow(Adw.ApplicationWindow):
             number = digits(text)
             return text in item.search or bool(number and any(number in d for d in item.digits))
         wanted = Gtk.CustomFilter.new(matches)
-        self.query.connect("search-changed",
-                           lambda *_: wanted.changed(Gtk.FilterChange.DIFFERENT))
-        search = Adw.Clamp(child=self.query, maximum_size=420, margin_top=6, margin_bottom=6,
+
+        def search(*_):
+            wanted.changed(Gtk.FilterChange.DIFFERENT)
+            if self.shown_contacts.get_n_items():
+                self.contact_rows.scroll_to(0, Gtk.ListScrollFlags.NONE, None)
+        self.query.connect("search-changed", search)
+        field = Adw.Clamp(child=self.query, maximum_size=420, margin_top=6, margin_bottom=6,
                            margin_start=16, margin_end=16)
         self.contacts, page = self._list_page(
-            search, wanted, "system-users-symbolic", "No contacts to show",
-            "Your phone's contacts appear here when it is connected")
+            field, wanted, "system-users-symbolic", "No contacts to show",
+            "Your phone's contacts appear here when it is connected", letters=True)
         return page
 
-    def _list_page(self, top, wanted, icon, empty_title, empty_text):
+    def _list_page(self, top, wanted, icon, empty_title, empty_text, letters=False):
+        """letters: beside the rows, with a strip to jump to one, instead of headings"""
         store = Gio.ListStore(item_type=Item)
 
         def compare(key):
@@ -458,18 +466,20 @@ class MainWindow(Adw.ApplicationWindow):
             model=store, sorter=compare(lambda i: i.order),
             section_sorter=compare(lambda i: i.section[0])))
         factory = Gtk.SignalListItemFactory()
-        factory.connect("setup", self._row_setup)
+        factory.connect("setup", self._row_setup, letters)
         factory.connect("bind", self._row_bind)
         factory.connect("unbind", self._row_unbind)
         headers = Gtk.SignalListItemFactory()
         headers.connect("setup", lambda _f, h: h.set_child(Gtk.Label(xalign=0)))
         headers.connect("bind", lambda _f, h: h.get_child().set_label(h.get_item().section[1]))
+        # GTK guesses the height of rows out of sight. Headings, which are lower than rows,
+        # make it guess wrong in a long list, and scrolling then jumps at each of them.
         rows = Gtk.ListView(model=Gtk.NoSelection(model=model), factory=factory,
-                            header_factory=headers, css_classes=["people"])
+                            header_factory=None if letters else headers, css_classes=["people"])
         pages = Gtk.Stack(vexpand=True)
         scroller = Gtk.ScrolledWindow(child=Adw.ClampScrollable(child=rows, maximum_size=760),
                                       hscrollbar_policy=Gtk.PolicyType.NEVER)
-        pages.add_named(scroller, "list")
+        pages.add_named(self._with_letters(scroller, model) if letters else scroller, "list")
         connect = Gtk.Button(label="Connect phone", halign=Gtk.Align.CENTER,
                              css_classes=["pill", "suggested-action"])
         connect.connect("clicked", lambda *_: self.app.connect_phone_dialog())
@@ -507,14 +517,62 @@ class MainWindow(Adw.ApplicationWindow):
             rows.add_tick_callback(show_top)
         model.connect("items-changed", changed)
         changed()
+        if letters:
+            self.shown_contacts, self.contact_rows = model, rows
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         if top:
             box.append(top)
         box.append(pages)
         return store, box
 
-    def _row_setup(self, _factory, cell):
+    def _with_letters(self, scroller, model):
+        place = scroller.get_vadjustment()
+
+        def row_height():
+            return place.get_upper() / max(model.get_n_items(), 1)  # they are all the same
+
+        def jump(position):
+            scroller.set_kinetic_scrolling(False)  # stops a scroll that is still running
+            scroller.set_kinetic_scrolling(True)
+            place.set_value(position * row_height())
+        strip = LetterStrip(jump)
+
+        def scrolled(*_):
+            strip.set_visible(len(strip.starts) > 1 and place.get_upper() > place.get_page_size())
+            strip.show_position(int(place.get_value() / (row_height() or 1) + 0.5))
+
+        def changed(*_):
+            starts = {}
+            for position, item in enumerate(model):
+                starts.setdefault(item.section[1], position)
+            strip.set_letters(list(starts.items()))
+            for cell in self.lettered:
+                self._show_letter(cell)
+            scrolled()
+        model.connect("items-changed", changed)
+        place.connect("value-changed", scrolled)
+        place.connect("changed", scrolled)
+        side = Gtk.Box()
+        scroller.set_hexpand(True)
+        side.append(scroller)
+        side.append(strip)
+        page = Gtk.Overlay(child=side)
+        page.add_overlay(strip.bubble)
+        return page
+
+    def _show_letter(self, cell):
+        """Beside the first person of each letter."""
+        item, position = cell.get_item(), cell.get_position()
+        above = self.shown_contacts.get_item(position - 1) if position else None
+        cell.get_child().letter.set_label(
+            "" if above and above.section == item.section else item.section[1])
+
+    def _row_setup(self, _factory, cell, letters):
         row = Gtk.Box(spacing=14, margin_top=5, margin_bottom=5)
+        row.shown = {}  # what _row_bind has set
+        row.letter = Gtk.Label(width_request=20, css_classes=["letter"]) if letters else None
+        if letters:
+            row.append(row.letter)
         row.avatar = Adw.Avatar(size=40)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=2,
                        valign=Gtk.Align.CENTER)
@@ -539,40 +597,54 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _row_bind(self, _factory, cell):
         row, item = cell.get_child(), cell.get_item()
-        row.avatar.set_text(item.name)
-        row.avatar.set_show_initials(item.initials)
-        row.avatar.set_custom_image(self.picture(item))
-        row.icon.set_from_icon_name(item.icon)
-        row.icon.set_visible(bool(item.icon))
-        row.icon.set_css_classes(["missed"] if item.missed else ["dim-label"])
-        row.title.set_label(item.title)
-        row.title.set_css_classes(["heading", *(["missed"] if item.missed else [])])
-        row.subtitle.set_label(item.subtitle)
-        row.trailing.set_label(item.trailing)
-        row.call.set_tooltip_text(f"Call {item.name}")
-        row.call.set_sensitive(bool(item.numbers))
+
+        def put(what, set_it, value):
+            # GTK fills rows again all the time while scrolling. Setting even the same style,
+            # icon or tooltip makes it lay out the row anew, too slow for a smooth scroll.
+            if row.shown.get(what, put) != value:
+                row.shown[what] = value
+                set_it(value)
+        put("name", row.avatar.set_text, item.name)
+        put("initials", row.avatar.set_show_initials, item.initials)
+        put("photo", row.avatar.set_custom_image, self.picture(item))
+        put("icon", row.icon.set_from_icon_name, item.icon)
+        put("has icon", row.icon.set_visible, bool(item.icon))
+        put("icon style", row.icon.set_css_classes, ["missed"] if item.missed else ["dim-label"])
+        put("title", row.title.set_label, item.title)
+        put("title style", row.title.set_css_classes,
+            ["heading", *(["missed"] if item.missed else [])])
+        put("subtitle", row.subtitle.set_label, item.subtitle)
+        put("trailing", row.trailing.set_label, item.trailing)
+        put("call", row.call.set_tooltip_text, f"Call {item.name}")
+        put("can call", row.call.set_sensitive, bool(item.numbers))
         # Contacts have a star, missed calls a reminder in its place.
-        row.star.set_visible(not item.icon or item.missed and bool(item.numbers))
+        put("has star", row.star.set_visible,
+            not item.icon or item.missed and bool(item.numbers))
 
         def show_star(*_):
             on = item.marked
             if item.missed:
                 reminder = on and self.app.reminder(item.numbers[0][0])
-                row.star.set_icon_name("alarm-symbolic")
-                row.star.set_css_classes(["flat", "circular", "star", *(["set"] if on else [])])
-                return row.star.set_tooltip_text(
-                    f"Reminder: {time_text(reminder['at'], datetime.now())}" if reminder
-                    else "Remind me to call back")
-            row.star.set_icon_name("starred-symbolic" if on else "non-starred-symbolic")
-            row.star.set_css_classes(["flat", "circular", "star", *(["on"] if on else [])])
-            row.star.set_tooltip_text(
-                "Remove from favorites" if on else "Add to favorites")
+                icon, style = "alarm-symbolic", "set"
+                tip = (f"Reminder: {time_text(reminder['at'], datetime.now())}" if reminder
+                       else "Remind me to call back")
+            else:
+                icon, style = "starred-symbolic" if on else "non-starred-symbolic", "on"
+                tip = "Remove from favorites" if on else "Add to favorites"
+            put("star", row.star.set_icon_name, icon)
+            put("star style", row.star.set_css_classes,
+                ["flat", "circular", "star", *([style] if on else [])])
+            put("star tip", row.star.set_tooltip_text, tip)
         row.watch = item, item.connect("notify::marked", show_star)
         show_star()
+        if row.letter:
+            self.lettered.add(cell)
+            self._show_letter(cell)
 
     def _row_unbind(self, _factory, cell):
         item, handler = cell.get_child().watch
         item.disconnect(handler)
+        self.lettered.discard(cell)
 
     def _star_clicked(self, button, item):
         if item.missed:

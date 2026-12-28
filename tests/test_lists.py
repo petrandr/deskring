@@ -52,8 +52,16 @@ class ListTest(unittest.TestCase):
                   Contact("7Eleven", "2", "Work")], [])
         items = contact_items(book)
         self.assertEqual([(i.title, i.subtitle, i.section[1]) for i in items], [
-            ("Anna", "2 numbers", "A"), ("Όλγα", "1", "Ό"), ("7Eleven", "Work · 2", "#")])
+            ("Anna", "2 numbers", "A"), ("Όλγα", "1", "Ο"), ("7Eleven", "Work · 2", "#")])
         self.assertEqual(items[0].numbers, [("+357 99 123456", "Mobile"), ("22000111", "Work")])
+
+    def test_contacts_by_letter(self):
+        book = ContactBook()
+        book.set([Contact(n, str(i)) for i, n in enumerate(
+            ("+1 shop", "Zoe", "émile", "Eva", "Ωμέγα", "Όλγα", "Οδυσσέας", "😀", "ßen"))], [])
+        self.assertEqual([(i.title, i.section[1]) for i in contact_items(book)], [
+            ("émile", "E"), ("Eva", "E"), ("ßen", "S"), ("Zoe", "Z"), ("Οδυσσέας", "Ο"),
+            ("Όλγα", "Ο"), ("Ωμέγα", "Ω"), ("+1 shop", "#"), ("😀", "#")])
 
 
 class HomeTest(unittest.TestCase):
