@@ -33,6 +33,11 @@ def is_silent(wpctl_volume):
     return "[MUTED]" in words or words[1:2] == ["0.00"]
 
 
+def boosted(decibels):
+    """The volume in percent that adds this."""
+    return round(100 * 10 ** (decibels / 60))
+
+
 class Sound:
     def __init__(self, enabled=True):
         self.enabled = enabled
@@ -151,6 +156,11 @@ class Sound:
                 ["wpctl", "set-volume", str(node), f"{percent}%"], timeout=5).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
+
+    def set_boost(self, node, decibels):
+        """Of the echo canceller's microphone, so only calls get it. PipeWire's volumes are
+        cubic: 200% is 18 dB."""
+        return self.set_volume(node, boosted(decibels))
 
     def set_muted(self, muted):
         """Mutes the microphone the call is using. Returns whether that worked."""

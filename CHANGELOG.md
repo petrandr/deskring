@@ -13,6 +13,8 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
   others hear, without calling anyone. It says if the microphone is too loud or too quiet.
 - **A warning during a call** when the microphone is so loud that it distorts your voice, with a
   button to lower it.
+- **A boost for quiet microphones,** as some headsets have: Deskring offers it in that test and
+  during a call, when the microphone is too quiet even at its highest volume. Only calls get it.
 - **Letters beside the contacts:** click one, or drag along them, to jump to the names that start
   with it.
 

@@ -34,7 +34,7 @@ class EchoTest(unittest.TestCase):
         """Returns what the app routes where."""
         self.app = mock.Mock(
             testing=False, routed={}, recorded=None,
-            config={"speaker": "", "microphone": "", "echo-cancel": True} | chosen)
+            config={"speaker": "", "microphone": "", "echo-cancel": True, "boost": {}} | chosen)
         with mock.patch("deskring.audio.pipewire.dump", lambda: objects(cleaning)), \
                 mock.patch("deskring.audio.pipewire.route", return_value=True):
             App._follow_audio(self.app)

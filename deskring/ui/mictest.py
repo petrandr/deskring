@@ -8,7 +8,8 @@ from gi.repository import Adw, GLib, Gtk
 
 from ..audio import pipewire
 from ..audio.echo import CLEANED
-from ..audio.level import GOOD, LOUD, LOW, NOTHING, Listener, judge, lower, loudness
+from ..audio.level import (BOOST, FULL, GOOD, LOUD, LOW, NOTHING, Listener, boost_for,
+                           decibels, judge, less, lower, loudness)
 from ..audio.recording import RATE
 from .callwindow import plain_name
 
@@ -74,6 +75,7 @@ class MicrophoneTest(Adw.Dialog):
             plain_name(d) for d in audio.microphones if d.name == self.name)
         self._cleaning = bool(self.app.config["echo-cancel"] and audio.system_speaker and
                               self.app.echo.ensure(self.name, audio.system_speaker))
+        self._boost = self.app.config["boost"].get(self.name, 0)
         self._steps, self._raw, self._heard = 0, array.array("h"), array.array("h")
         self._page("Get ready…", self.label)
         self._timer = GLib.timeout_add(STEP_MS, self._wait)
@@ -81,11 +83,16 @@ class MicrophoneTest(Adw.Dialog):
     def _wait(self):
         self._steps += 1
         if self._cleaning and not self._listening:
-            if CLEANED not in pipewire.read(pipewire.dump()).echo:
+            node = pipewire.read(pipewire.dump()).echo.get(CLEANED)
+            if node is None:
                 if self._steps < PATIENCE:
                     return GLib.SOURCE_CONTINUE
                 self._cleaning = False
+            elif self._boost and not self.app.sound.set_boost(node, self._boost):
+                self._boost = 0
         if not self._listening:
+            if not self._cleaning:
+                self._boost = 0  # it is a part of the echo canceller
             self._steps = 0
             self._listening = [self._listener(name) for name in
                                (self.name, *([CLEANED] if self._cleaning else []))]
@@ -122,13 +129,24 @@ class MicrophoneTest(Adw.Dialog):
         return GLib.SOURCE_REMOVE
 
     def _show(self):
-        verdict = self.verdict = judge(self._raw, self._heard)
+        verdict = self.verdict = judge(self._raw, self._heard, self._boost)
         title, text = VERDICTS[verdict]
         percent = self._volume()[1]
         if percent is not None:
-            text += f" It is at {percent}%."
+            text += f" It is at {percent}%" + (", with a boost." if self._boost else ".")
         buttons = [("Play", self.play), ("Test again", self.start)]
-        if verdict == LOUD and percent:
+        more = verdict == LOW and self._cleaning and (percent or 0) >= FULL and min(
+            BOOST, self._boost + boost_for(loudness(self._heard), decibels(
+                max(map(abs, self._heard)))))
+        if more and more > self._boost:
+            text = ("Even at its highest volume. Deskring can boost it on calls. Other apps are "
+                    "not affected.")
+            buttons.insert(0, ("Boost it", lambda: self._set_boost(more)))
+        elif verdict == LOUD and self._boost:
+            buttons.insert(0, ("Lower the boost", lambda: self._set_boost(less(self._boost))))
+        elif verdict == GOOD and self._boost:
+            buttons.append(("Remove boost", lambda: self._set_boost(0)))
+        elif verdict == LOUD and percent:
             buttons.insert(0, (f"Lower it to {lower(percent)}%", self._lower))
         elif verdict == NOTHING:
             buttons.pop(0)
@@ -150,6 +168,11 @@ class MicrophoneTest(Adw.Dialog):
         else:
             self._page("Could not lower it", "Try the system's sound settings.",
                        ("Test again", self.start))
+
+    def _set_boost(self, decibels):
+        self.app.set_boost(self.name, decibels)
+        self._page("Boosted on calls" if decibels else "The boost is off", "Test it once more, to "
+                   "hear the difference.", ("Test again", self.start))
 
     def _save(self):
         folder = os.path.join(GLib.get_user_runtime_dir(), "deskring")  # in memory

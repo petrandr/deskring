@@ -70,6 +70,7 @@ class Audio:
     microphone_name: str = ""     # the same
     microphone_volume: int | None = None  # its percentage
     system_speaker: str = ""      # the one chosen in the system
+    cleaned_volume: int | None = None  # of the echo canceller's microphone, where a boost is
 
 
 def dump():
@@ -144,7 +145,8 @@ def read(objects):
         nodes[speakers[0]].get("node.name", "") if speakers else "",
         nodes[min(microphones)].get("node.name", "") if microphones else "",
         next((percent for i, percent, _m in volumes if i in microphones), None),
-        _chosen(objects, "sink"))
+        _chosen(objects, "sink"),
+        next((volume(o["info"])[0] for o in objects if o["id"] == echo.get(CLEANED)), None))
 
 
 def route(stream, device_name):

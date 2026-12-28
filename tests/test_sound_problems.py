@@ -7,6 +7,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from deskring.app import AWAY_SECONDS, App  # noqa: E402
+from deskring.audio.echo import CLEANED  # noqa: E402
+from deskring.audio.level import GOOD, LOUD, LOW  # noqa: E402
 from deskring.audio.pipewire import read  # noqa: E402
 from deskring.phone.tracker import Call  # noqa: E402
 
@@ -40,9 +42,11 @@ class SoundProblemsTest(unittest.TestCase):
         self.now = 100
         self.app = mock.Mock(
             testing=False, routed={}, recorded=None, away_since=None,
-            sound=mock.Mock(muted=False), level=mock.Mock(**{"look.return_value": False}),
-            config={"speaker": "", "microphone": "", "echo-cancel": False, "headphones": {}})
-        for name in ("_sound_is_away", "_show_sound_problem", "_unmute", "_lower_microphone"):
+            sound=mock.Mock(muted=False), level=mock.Mock(**{"look.return_value": GOOD}),
+            config={"speaker": "", "microphone": "", "echo-cancel": False, "headphones": {},
+                    "boost": {}})
+        for name in ("_sound_is_away", "_show_sound_problem", "_unmute", "_lower_microphone",
+                     "_change_boost", "set_boost"):
             setattr(self.app, name, getattr(App, name).__get__(self.app))
 
     def follow(self, found, state="active"):
@@ -84,17 +88,41 @@ class SoundProblemsTest(unittest.TestCase):
         self.assertEqual(self.follow(objects(volume=0)), "")
 
     def test_too_loud(self):
-        self.app.level.look.return_value = True
+        self.app.level.look.return_value = LOUD
         self.assertIn("too loud, at 100%", self.follow(objects()))
-        self.app.level.look.assert_called_with(MIC, 100, True)
+        self.app.level.look.assert_called_with(MIC, 100, True, 0)
         self.app.call_window.show_warning.call_args[0][2]()
         self.app.sound.set_volume.assert_called_once_with(2, 65)
         self.assertIn("is muted", self.follow(objects(muted=[2])))  # that matters more
         self.follow(objects(), "held")
-        self.app.level.look.assert_called_with(MIC, 100, False)
+        self.app.level.look.assert_called_with(MIC, 100, False, 0)
         self.app.config["microphone"] = BUDS
         self.follow(objects(in_use=BUDS))  # a headset sets its own level
         self.assertEqual(self.app.level.look.call_args[0][0], "")
+
+    def test_too_quiet(self):
+        self.app.config["echo-cancel"] = True
+        self.app._save = self.app.config.__setitem__
+        self.app.level.look.return_value, self.app.level.boost = LOW, 24
+        cleaning = objects() + [
+            {"id": 9, "type": "PipeWire:Interface:Node", "info": {
+                "params": {"Props": [{"channelVolumes": [1.0]}]},
+                "props": {"node.name": CLEANED, "media.class": "Audio/Source"}}}]
+        self.assertIn("very quiet", self.follow(cleaning))
+        self.app.sound.set_boost.assert_not_called()
+        self.app.call_window.show_warning.call_args[0][2]()
+        self.assertEqual(self.app.config["boost"], {MIC: 24})
+        self.app.level.look.return_value = LOUD
+        self.assertIn("boost makes", self.follow(cleaning))
+        self.app.sound.set_boost.assert_called_once_with(9, 24)
+        self.app.level.look.assert_called_with(MIC, 100, True, 24)
+        self.app.call_window.show_warning.call_args[0][2]()
+        self.assertEqual(self.app.config["boost"], {MIC: 16})
+        self.app.sound.set_volume.assert_not_called()  # other apps use that one
+        self.app.config["boost"] = {}
+        self.app.level.look.return_value = LOW
+        self.assertIn("Turn it up", self.follow(objects(volume=.125)))  # 50%
+        self.assertEqual(self.follow(objects()), "")  # nothing there that could boost it
 
     def test_the_phone_keeps_the_sound(self):
         away = objects(voice=False)

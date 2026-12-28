@@ -34,7 +34,7 @@ from .formerly import move_over  # noqa: E402
 from .phone.ofono import OFono, RESTART, phone_service, restart_needed  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
-from .audio.level import LevelWatch, lower  # noqa: E402
+from .audio.level import FULL, LOUD, LOW, LevelWatch, less, lower  # noqa: E402
 from .audio.players import Players  # noqa: E402
 from .phone.phones import Phones  # noqa: E402
 from .ui import pictures  # noqa: E402
@@ -46,7 +46,7 @@ from .audio.recording import Recorder, Recordings, node_name, pw_record, silence
 from .report import Reporter, app_version  # noqa: E402
 from .ui.reportwindow import ReportDialog  # noqa: E402
 from .audio import sounds  # noqa: E402
-from .audio.sound import Sound  # noqa: E402
+from .audio.sound import Sound, boosted  # noqa: E402
 from .support import Talks, counted, is_time  # noqa: E402
 from .phone.tracker import CallTracker  # noqa: E402
 from .ui.tray import Tray  # noqa: E402
@@ -66,7 +66,8 @@ DEFAULTS = {"silent": False, "ringtone": "classic", "message-sound": "notes",  #
             "auto-connect": True, "speaker": "", "microphone": "",
             "lock-after": 5, "show-text": False,
             "away-lock": False, "away-clear": 0,  # minutes, see away.py
-            "appearance": "system", "name": "", "setup": False, "key-sounds": True, "echo-cancel": True,
+            "appearance": "system", "name": "", "setup": False, "key-sounds": True,
+            "echo-cancel": True, "boost": {},  # microphone -> dB, on calls
             "media-sound": False, "messages": True,
             "recording": False, "pause-media": True,
             "replies": ["Can't talk now. I'll call you back soon.",
@@ -967,6 +968,9 @@ class App(Adw.Application):
                 targets += [(audio.echo.get(MICROPHONE), microphone),
                             (audio.echo.get(SPEAKER), audio.speaker_name)]
                 microphone = CLEANED
+                boost = self.config["boost"].get(audio.microphone_name, 0)
+                if (audio.cleaned_volume or 100) != boosted(boost):
+                    self.sound.set_boost(audio.echo[CLEANED], boost)
         targets += [(stream, microphone) for stream in audio.voice_in]
         for stream, device in targets:
             if stream and self.routed.get(stream, "") != device:
@@ -1000,9 +1004,11 @@ class App(Adw.Application):
         used = headphones.in_call(objects, audio.speaker_name)
         speaker = headphones.wired_speaker(audio.speakers)
         percent, microphone = audio.microphone_volume, audio.microphone_name
-        too_loud = not self.testing and self.level.look(
+        boost = self.config["boost"].get(microphone, 0) if CLEANED in audio.echo else 0
+        level = "" if self.testing else self.level.look(
             "" if microphone.startswith("bluez_") else microphone, percent,
-            any(c.state == "active" for c in self.telephony.calls) and not self.sound.muted)
+            any(c.state == "active" for c in self.telephony.calls) and not self.sound.muted,
+            boost)
         if self._sound_is_away(audio):
             problem = ("The sound of this call is on your phone. To move it here, choose this "
                        "computer under Audio or Bluetooth on the phone's call screen",)
@@ -1012,10 +1018,17 @@ class App(Adw.Application):
         elif audio.turned_down and not self.sound.muted:
             problem = ("Your microphone's volume is zero, so the other person cannot hear you. "
                        "Turn it up in the sound settings",)
-        elif too_loud and percent:
-            problem = (f"Your microphone is too loud, at {percent}%. It distorts your voice and "
-                       "you may sound far away", "Lower it",
-                       lambda: self._lower_microphone(audio))
+        elif level == LOUD and percent:
+            problem = (("The boost makes your microphone too loud. " if boost else
+                        f"Your microphone is too loud, at {percent}%. ") +
+                       "It distorts your voice and you may sound far away", "Lower it",
+                       lambda: self._lower_microphone(audio, boost))
+        elif level == LOW and percent and percent < FULL:
+            problem = (f"Your microphone is quiet, at {percent}%. Turn it up in the sound "
+                       "settings",)
+        elif level == LOW and CLEANED in audio.echo:
+            problem = ("Your microphone is very quiet, so the other person may hardly hear you",
+                       "Boost it", lambda: self._change_boost(microphone, self.level.boost))
         elif speaker and (text := headphones.warning(used, self.config["headphones"])):
             problem = text, "Use speakers", lambda: self.choose_device("speaker", speaker)
         else:
@@ -1029,7 +1042,20 @@ class App(Adw.Application):
             self.tell("Could not unmute the microphone. Try the system's sound settings")
         self._follow_audio_soon()
 
-    def _lower_microphone(self, audio):
+    def set_boost(self, microphone, decibels):
+        """Kept for each microphone. 0 ends it."""
+        others = {m: d for m, d in self.config["boost"].items() if m != microphone}
+        self._save("boost", others | ({microphone: decibels} if decibels else {}))
+        self.report.note(f"Microphone boost: {decibels} dB")
+
+    def _change_boost(self, microphone, decibels):
+        self.set_boost(microphone, decibels)
+        self.call_window.show_warning("")
+        self._follow_audio_soon()
+
+    def _lower_microphone(self, audio, boost=0):
+        if boost:
+            return self._change_boost(audio.microphone_name, less(boost))
         percent = lower(audio.microphone_volume)
         if self.sound.set_volume(audio.microphones_in_use[0], percent):
             self.call_window.show_warning("")

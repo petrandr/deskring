@@ -118,6 +118,11 @@ and offers to lower the microphone, which changes it for other apps too. Deskrin
 its volume by itself. For this it listens to how loud the microphone is during a call; nothing of
 it is kept.
 
+Some headsets are too quiet even at their highest volume. The call window and the microphone test
+then offer to boost them, by as much as your voice needs. The boost is kept for each microphone
+and only used on calls through Deskring, not in other apps. The test can remove it again. It is a
+part of echo cancellation, so it needs that turned on.
+
 Preferences > Sounds > Test your microphone records you for 6 seconds, as others would hear you,
 and plays it back. The recording stays in memory until the window is closed. The phone and its
 network can still change the sound of a real call. The keys of a laptop are close to its
