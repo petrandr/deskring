@@ -47,6 +47,9 @@ oFono does not offer headsets what their microphone needs.
 **To undo it,** remove Deskring and restart. On Ubuntu 26.04 PipeWire handles phone calls itself, so
 Deskring does not change this there.
 
+**After upgrading to Ubuntu 26.04,** Deskring no longer needs oFono, and if it is still installed it
+takes the phone's calls. Remove it with `sudo apt remove ofono`, then restart the computer.
+
 ## Bluetooth headphones
 
 Some computers cannot carry the call and the headphones together; see

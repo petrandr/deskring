@@ -4,6 +4,7 @@ PipeWire has its own telephony service only since 1.4. It was modelled on this o
 two differ mostly in how the calls are found. oFono notices by itself when the phone's
 calling profile is connected, which phones.py asks BlueZ for."""
 import re
+import shutil
 import subprocess
 
 from gi.repository import Gio, GLib
@@ -18,6 +19,7 @@ HANDSFREE = NAME + ".Handsfree"
 RESTART = "Restart the computer once, so that calls can come to Deskring"
 # WirePlumber says so whenever oFono starts, unless it has read Deskring's setting.
 LEFT_OUT = "ofono running, but not configured as HFP/HSP backend"
+REFUSED = "RegisterProfile() failed"  # what PipeWire says when another program has the calls
 
 
 def _output(*command):
@@ -27,13 +29,33 @@ def _output(*command):
         return ""
 
 
-def restart_needed():
-    """Whether WirePlumber runs since before Deskring was installed. It reads the setting that
-    leaves the calls to oFono only as it starts, and until then keeps the phone to itself:
-    Bluetooth is connected and oFono has no phone. Takes a moment, so not for the main thread."""
+def _taken():
+    remove = "with “sudo apt remove ofono”" if shutil.which("apt") else "from this computer"
+    return ("Another program, oFono, takes the phone's calls. Deskring does not need it here: "
+            f"remove it {remove}, then restart the computer")
+
+
+def hindrance(through_ofono):
+    """What the user has to do before calls can come to Deskring, or "". Takes a moment, so not
+    for the main thread.
+
+    With oFono: WirePlumber reads the setting that leaves the calls to it only as it starts, and
+    until then keeps the phone to itself. Bluetooth is connected and oFono has no phone.
+
+    With PipeWire: BlueZ gives the calls to the first program that asks. That can be an oFono
+    left from Ubuntu 24.04, and PipeWire asks again only as it starts."""
     pid = _output("systemctl", "--user", "show", "-P", "MainPID", "wireplumber").strip()
-    return pid.isdigit() and pid != "0" and LEFT_OUT in _output(
-        "journalctl", "--user", "-b", "-q", "-o", "cat", f"_PID={pid}")
+    if not pid.isdigit() or pid == "0":
+        return ""
+    said = _output("journalctl", "--user", "-b", "-q", "-o", "cat", f"_PID={pid}")
+    if LEFT_OUT not in said:
+        return ""
+    if through_ofono:
+        return RESTART
+    if REFUSED not in said:
+        return ""
+    running = _output("systemctl", "is-active", "ofono").strip() == "active"
+    return _taken() if running else RESTART
 
 
 def address_of(path):

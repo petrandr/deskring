@@ -2,7 +2,6 @@
 from gi.repository import Adw, Gtk
 
 from ..audio import headphones, pipewire
-from ..phone.ofono import RESTART
 from ..words import battery_text
 
 
@@ -117,11 +116,11 @@ class ConnectionDialog(Adw.PreferencesDialog):
         self._set("Bluetooth", "Phone", app.phones.name_for(address) if address
                   else paired[0].name if paired else "")
         self._set("Bluetooth", "Status", "Connected" if address
-                  else RESTART if app.restart
+                  else app.blocked if app.blocked
                   else f"Connecting to {app.connecting}…" if app.connecting
                   else "Not connected" if paired else "No phone paired")
         self.buttons["Bluetooth"].set_visible(
-            not address and not app.connecting and not app.restart)
+            not address and not app.connecting and not app.blocked)
         self._set("Bluetooth", "Phone's address", address or (
             paired[0].address if paired else ""))
         level, charging, exact = app.battery() or (None, False, False)

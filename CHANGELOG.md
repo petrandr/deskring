@@ -2,6 +2,14 @@
 
 What changed in each version of Deskring, newest first. Each release on GitHub has the same text.
 
+## Unreleased
+
+### Fixed
+
+- **After upgrading from Ubuntu 24.04 to 26.04,** the phone could stay on "not connected": oFono, left
+  from 24.04, takes its calls. Deskring now says so and how to remove it, instead of sending you to
+  the phone's settings.
+
 ## 0.1.8 - 2026-12-28
 
 ### Added

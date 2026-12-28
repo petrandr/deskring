@@ -4,7 +4,6 @@ import time
 
 from gi.repository import Adw, GLib, GObject, Gtk
 
-from ..phone.ofono import RESTART
 from .radar import Radar
 
 CONNECT_SECONDS = 50
@@ -155,8 +154,8 @@ class ConnectPanel(Panel):
             GLib.idle_add(lambda: self._show() and False)
         elif not self.app.telephony.available:
             self._give_up("The computer's Bluetooth calling service is not running")
-        elif self.app.restart:
-            self._give_up(f"{self._target[1]} is paired. {RESTART}")
+        elif self.app.blocked:
+            self._give_up(f"{self._target[1]} is paired. {self.app.blocked}")
         elif time.monotonic() > self._deadline:
             self._give_up(f"{self._target[1]} is paired, but its calls did not connect. In the "
                           "phone's Bluetooth settings, allow phone calls for this computer")

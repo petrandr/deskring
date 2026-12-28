@@ -8,6 +8,8 @@
   to be paired again and does it from there. No reset is needed.
 - **It is connected to another computer.** The phone is with one at a time: quit Deskring there.
 - **Ubuntu 24.04:** restart the computer once after installing Deskring.
+- **You upgraded from Ubuntu 24.04:** oFono, which Deskring needed there, may still be installed and
+  take the phone's calls. Remove it with `sudo apt remove ofono`, then restart the computer.
 - **Arch:** Bluetooth is off until you [turn it on](../README.md#notes-for-some-systems).
 - **It worked before and now keeps trying.** The computer's Bluetooth can get stuck on an earlier
   attempt to connect and refuse new ones, a known problem of BlueZ 5.85. If that lasts 30 seconds

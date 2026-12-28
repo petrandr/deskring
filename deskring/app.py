@@ -31,7 +31,7 @@ from .edition import (APP_ID, DEV, FOLDER, HERE, ICON, LAUNCHER, NAME,  # noqa: 
                       OTHER_ID, STARTING, ask_to_quit, bring_back, take_over)
 from .audio.echo import CLEANED, MICROPHONE, SPEAKER, EchoCanceller  # noqa: E402
 from .formerly import move_over  # noqa: E402
-from .phone.ofono import OFono, RESTART, phone_service, restart_needed  # noqa: E402
+from .phone.ofono import OFono, hindrance, phone_service  # noqa: E402
 from .passcode import Passcode  # noqa: E402
 from .phone.messages import Messages, can_reply, conversation_key  # noqa: E402
 from .audio.level import FULL, LOUD, LOW, LevelWatch, less, lower  # noqa: E402
@@ -148,7 +148,7 @@ class App(Adw.Application):
         self.heard_in = {}  # Headphones -> seconds of this call
         self.connecting = ""  # the phone the user asked to connect to
         self.arriving = 0  # timer
-        self.restart = False  # no calls until the computer was restarted
+        self.blocked = ""  # what to do before calls can come here
         self.syncing = False
         self.declining = {}  # call path -> (number, name, text) to send once it has ended
         self.phone_texts = deque(maxlen=50)  # (when, text) of the phone's notifications
@@ -267,7 +267,7 @@ class App(Adw.Application):
             self.window.set_locked(True)
         self.passcode_changed()
         self._show_status()
-        self._check_restart()
+        self._check_blocked()
         if not self.testing and pipewire.set_up_microphone(GLib.get_user_config_dir()):
             self.tell("Log out and back in once, so that calls use the built-in microphone")
 
@@ -1477,16 +1477,17 @@ class App(Adw.Application):
             self.connect_phones()
         return GLib.SOURCE_CONTINUE
 
-    def _check_restart(self):
-        if not isinstance(self.telephony, OFono):
+    def _check_blocked(self):
+        if self.testing:
             return
+        through_ofono = isinstance(self.telephony, OFono)
 
-        def show(needed):
-            self.restart = needed and not self.telephony.gateways
-            if self.restart:
+        def show(blocked):
+            self.blocked = "" if self.telephony.gateways else blocked
+            if self.blocked:
                 self.connecting = ""
             self._show_status()
-        threading.Thread(target=lambda: GLib.idle_add(show, restart_needed()),
+        threading.Thread(target=lambda: GLib.idle_add(show, hindrance(through_ofono)),
                          daemon=True).start()
 
     def _reached(self, _phones, name):
@@ -1498,7 +1499,7 @@ class App(Adw.Application):
         self.arriving = 0
         if self.telephony.gateways or self.phones.attempts:
             return
-        self._check_restart()
+        self._check_blocked()
         if self.connecting:
             self.connecting = ""
             self.emit("state-changed")
@@ -1507,8 +1508,8 @@ class App(Adw.Application):
     def connect_phones(self, manual=False):
         if self.telephony.gateways or not self.telephony.available:
             return
-        if manual and self.restart:
-            self.tell(RESTART)
+        if manual and self.blocked:
+            self.tell(self.blocked)
             manual = False
         def not_there(_text):
             self.starting = False
@@ -1540,7 +1541,7 @@ class App(Adw.Application):
                 self.messages.found if messages else self.book.history):
             return ""
         if not self.telephony.gateways:
-            if self.restart:
+            if self.blocked:
                 return ""
             if self.connecting:
                 return f"Connecting to {self.connecting}…"
@@ -1598,8 +1599,8 @@ class App(Adw.Application):
             self.phones.forgotten -= set(self.telephony.gateways.values())
             self.withdraw_notification("pair-again")
             self.window.show_status("")
-        elif self.restart:
-            self.window.show_status(RESTART)
+        elif self.blocked:
+            self.window.show_status(self.blocked)
         elif self.phones.paired and self._forgotten():
             self.window.show_status(f"{self.phones.paired[0].name} has to be paired again",
                                     "Pair again")
@@ -1639,7 +1640,7 @@ class App(Adw.Application):
                                bool(link.connected) if link.paired else None, self.battery())
         self.window.show_greeting()  # follows the time of day
         if address:
-            self.connecting, self.starting, self.restart = "", False, False
+            self.connecting, self.starting, self.blocked = "", False, ""
         self.emit("state-changed")
 
     def show_tray(self):

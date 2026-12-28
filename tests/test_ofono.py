@@ -9,7 +9,7 @@ from gi.repository import Gio, GLib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 from fake_ofono import PHONE, FakeOFono  # noqa: E402
-from deskring.phone.ofono import LEFT_OUT, OFono, phone_service, restart_needed  # noqa: E402
+from deskring.phone.ofono import LEFT_OUT, OFono, REFUSED, RESTART, hindrance, phone_service  # noqa: E402
 from deskring.audio.recording import pw_record  # noqa: E402
 from deskring.phone.telephony import Telephony  # noqa: E402
 
@@ -101,20 +101,38 @@ class OFonoTest(unittest.TestCase):
         self.assertEqual(self.t.gateways, {})
 
 
-class RestartTest(unittest.TestCase):
-    def test_what_the_running_sound_system_said(self):
-        for pid, log, needed in (("41\n", f"a\n{LEFT_OUT}: it may interfere\n", True),
-                                 ("41\n", "a\n", False), ("0\n", LEFT_OUT, False),
-                                 ("", LEFT_OUT, False)):
-            asked = []
+class HindranceTest(unittest.TestCase):
+    def look(self, through_ofono, log, pid="41\n", ofono="active\n"):
+        asked = []
 
-            def output(*command):
-                asked.append(command)
-                return pid if command[0] == "systemctl" else log
-            with mock.patch("deskring.phone.ofono._output", output):
-                self.assertEqual(restart_needed(), needed)
-            if len(asked) > 1:
-                self.assertIn("_PID=41", asked[1])  # not what an earlier one said
+        def output(*command):
+            asked.append(command)
+            return log if command[0] == "journalctl" else ofono if "ofono" in command else pid
+        with mock.patch("deskring.phone.ofono._output", output):
+            found = hindrance(through_ofono)
+        if len(asked) > 1:
+            self.assertIn("_PID=41", asked[1])  # not what an earlier one said
+        return found
+
+    def test_ubuntu_2404_before_its_restart(self):
+        self.assertEqual(self.look(True, f"a\n{LEFT_OUT}: it may interfere\n"), RESTART)
+        for log, pid in (("a\n", "41\n"), (LEFT_OUT, "0\n"), (LEFT_OUT, "")):
+            self.assertEqual(self.look(True, log, pid), "")
+
+    def test_ofono_left_from_ubuntu_2404(self):
+        log = f"spa.bluez5.native: {REFUSED}: org.bluez.Error.NotPermitted\n{LEFT_OUT}: it may\n"
+        with mock.patch("deskring.phone.ofono.shutil.which", return_value="/usr/bin/apt"):
+            self.assertIn("“sudo apt remove ofono”", self.look(False, log))
+        with mock.patch("deskring.phone.ofono.shutil.which", return_value=None):
+            found = self.look(False, log)
+            self.assertIn("oFono", found)
+            self.assertNotIn("apt", found)
+        # Removed, and PipeWire has not asked for the calls again
+        self.assertEqual(self.look(False, log, ofono="inactive\n"), RESTART)
+
+    def test_ofono_that_is_not_in_the_way(self):
+        for log in ("", LEFT_OUT, REFUSED):  # REFUSED alone: something else has them
+            self.assertEqual(self.look(False, log), "")
 
 
 class VersionTest(unittest.TestCase):

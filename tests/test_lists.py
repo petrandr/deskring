@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from deskring.app import App, DEFAULTS  # noqa: E402
 from deskring.away import Absence  # noqa: E402
 from deskring.phone.ofono import OFono  # noqa: E402
+from deskring.phone.telephony import Telephony  # noqa: E402
 from deskring.phone.contacts import Contact, ContactBook, HistoryEntry  # noqa: E402
 from deskring.ui.homepage import calls_to_return, headline  # noqa: E402
 from deskring.ui.mainwindow import call_items, contact_items  # noqa: E402
@@ -249,7 +250,7 @@ class BatteryTest(unittest.TestCase):
 class ArrivalTest(unittest.TestCase):
     """Bluetooth connected the phone, and the calling service does not have it."""
     def app(self, **values):
-        app = mock.Mock(**{"connecting": "Phone", "restart": False, "starting": True, **values})
+        app = mock.Mock(**{"connecting": "Phone", "blocked": "", "testing": False, "starting": True, **values})
         app.telephony.gateways, app.phones.attempts = {}, False
         return app
 
@@ -268,20 +269,22 @@ class ArrivalTest(unittest.TestCase):
             app.telephony.gateways, app.phones.attempts = gateways, attempts
             App._not_arrived(app, "Phone")
             self.assertEqual(app.connecting, "Phone")
-            app._check_restart.assert_not_called()
+            app._check_blocked.assert_not_called()
 
-    def test_restart(self):
-        for needed, gateways, shown in ((True, {}, True), (False, {}, False),
-                                        (True, {"/hfp": "00:01"}, False)):
+    def test_blocked(self):
+        for service, text, gateways, shown in (
+                (OFono, "Restart", {}, "Restart"), (Telephony, "Remove", {}, "Remove"),
+                (OFono, "", {}, ""), (Telephony, "Remove", {"/ag1": "00:01"}, "")):
             app = self.app()
-            app.telephony = mock.Mock(spec=OFono, gateways=gateways)
-            with mock.patch("deskring.app.restart_needed", return_value=needed), \
+            app.telephony = mock.Mock(spec=service, gateways=gateways)
+            with mock.patch("deskring.app.hindrance", return_value=text) as look, \
                     mock.patch("deskring.app.threading.Thread") as thread, \
                     mock.patch("deskring.app.GLib.idle_add", lambda run, *a: run(*a)):
-                App._check_restart(app)
+                App._check_blocked(app)
                 thread.call_args[1]["target"]()
-            self.assertEqual((app.restart, app.connecting), (shown, "" if shown else "Phone"))
-        self.assertEqual(App.waiting_for(self.app(restart=True, config={"messages": True},
+            look.assert_called_once_with(service is OFono)
+            self.assertEqual((app.blocked, app.connecting), (shown, "" if shown else "Phone"))
+        self.assertEqual(App.waiting_for(self.app(blocked="Restart", config={"messages": True},
                                                   messages=mock.Mock(found={})), "messages"), "")
 
 

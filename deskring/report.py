@@ -20,7 +20,7 @@ from .audio import pipewire
 from .audio.echo import CLEANED
 from .audio.headphones import chip_id
 from .audio.recording import PIPE_BYTES, node_name, pw_record
-from .phone.ofono import restart_needed
+from .phone.ofono import RESTART, hindrance
 
 VOICE, MICROPHONE = "report-voice", "report-microphone"
 LOUD = 300    # of 32768: more than the noise of an empty line
@@ -285,6 +285,14 @@ def _bluetooth(objects):
     return phones, chips
 
 
+def _calls():
+    through_ofono = pipewire.version() < (1, 4)
+    blocked = hindrance(through_ofono)
+    return (f"through {'oFono' if through_ofono else 'PipeWire'}"
+            + (", once the computer was restarted" if blocked == RESTART
+               else ", but oFono takes them" if blocked else ""))
+
+
 def about(folder, words=()):
     """The computer. Takes a moment, so not for the main thread."""
     objects = pipewire.dump()
@@ -300,9 +308,7 @@ def about(folder, words=()):
         "PipeWire": ".".join(map(str, pipewire.version())),
         "WirePlumber": (re.search(r"Linked with libwireplumber (\S+)",
                                   _run("wireplumber", "--version")) or [0, "unknown"])[1],
-        "Calls": "through PipeWire" if pipewire.version() >= (1, 4) else
-        "through oFono, once the computer was restarted" if restart_needed()
-        else "through oFono",
+        "Calls": _calls(),
         "Phone's maker": ", ".join(sorted(phones)) or "not connected now",
         "Bluetooth chip": ", ".join(sorted(chips)) or "unknown while nothing is connected",
         "Speakers": named(audio.speakers),
