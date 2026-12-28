@@ -50,12 +50,12 @@ class EchoTest(unittest.TestCase):
 
     def test_calls_get_the_cleaned_microphone_once_it_is_there(self):
         self.assertEqual(self.follow(False), {4: "mic"})
-        self.app.echo.ensure.assert_called_once_with("mic", "speaker")
+        self.app.echo.ensure.assert_called_once_with("mic", "speaker", mock.ANY)
         self.assertEqual(self.follow(True), {5: "mic", 7: "speaker", 4: CLEANED})
-        self.assertEqual(self.follow(True, microphone="usb")[5], "usb")
+        self.assertEqual(self.follow(True, microphone="gone")[5], "mic")
 
     def test_switched_off(self):
-        self.assertEqual(self.follow(True, **{"echo-cancel": False}), {})
+        self.assertEqual(self.follow(True, **{"echo-cancel": False}), {4: "mic"})
         self.app.echo.stop.assert_called_once()
 
     def test_process(self):
@@ -75,6 +75,9 @@ class EchoTest(unittest.TestCase):
     def test_config_names_the_devices(self):
         self.assertIn('"target.object": "mic"', config("mic", "speaker"))
         self.assertNotIn("target.object", config("", ""))
+        self.assertEqual([c.count("node.linger") for c in (
+            config("mic", "speaker"), config("mic", "speaker", False), config("", ""))],
+            [1, 0, 0])
 
 
 if __name__ == "__main__":

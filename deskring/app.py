@@ -268,8 +268,8 @@ class App(Adw.Application):
         self.passcode_changed()
         self._show_status()
         self._check_blocked()
-        if not self.testing and pipewire.set_up_microphone(GLib.get_user_config_dir()):
-            self.tell("Log out and back in once, so that calls use the built-in microphone")
+        if not self.testing:  # not at once: at login some devices are not there yet
+            GLib.timeout_add_seconds(10, self._set_up_microphone)
 
     def do_command_line(self, command_line):
         args = command_line.get_arguments()[1:]
@@ -935,8 +935,23 @@ class App(Adw.Application):
 
     # Call audio
 
+    def _set_up_microphone(self):
+        if pipewire.set_up_microphone(GLib.get_user_config_dir()):
+            self.tell("Log out and back in once, so that calls start with this computer's "
+                      "microphone")
+        return GLib.SOURCE_REMOVE
+
+    def _cannot_speak(self, name, audio):
+        label = next((d.label for d in audio.microphones if d.name == name), "Bluetooth")
+        self.tell(f"The microphone of {label} cannot be used for calls, as it shares a "
+                  "Bluetooth chip with the phone. Calls use another one")
+
     def choose_device(self, kind, name):
         """kind is "speaker" or "microphone"; name is "" for the system's choice."""
+        if kind == "microphone" and name.startswith("bluez_"):
+            objects = pipewire.dump()
+            if headphones.can_speak(objects, name) is False:
+                return self._cannot_speak(name, pipewire.read(objects))
         self._save(kind, name)
         self._follow_audio()
         if self.recorded:
@@ -955,14 +970,19 @@ class App(Adw.Application):
             return GLib.SOURCE_REMOVE
         objects = pipewire.dump()
         audio = pipewire.read(objects)
-        microphone = self.config["microphone"] or audio.system_microphone
+        wanted = self.config["microphone"]
+        microphone = headphones.call_microphone(objects, audio, wanted)
+        if wanted.startswith("bluez_") and headphones.can_speak(objects, wanted) is False:
+            # Chosen in an older version, or with another Bluetooth adapter
+            self._save("microphone", "")
+            self._cannot_speak(wanted, audio)
         targets = [(stream, self.config["speaker"]) for stream in audio.voice_out]
         if not self.config["echo-cancel"]:
             self.echo.stop()
-        elif audio.voice_in and audio.speaker_name and not self.testing:
-            microphone = microphone or audio.default_microphone
+        elif audio.voice_in and audio.speaker_name and microphone and not self.testing:
             if CLEANED not in audio.echo:
-                if self.echo.ensure(microphone, audio.speaker_name):
+                if self.echo.ensure(microphone, audio.speaker_name,
+                                    pipewire.version() >= (1, 4)):
                     self._follow_audio_soon()
             else:
                 targets += [(audio.echo.get(MICROPHONE), microphone),

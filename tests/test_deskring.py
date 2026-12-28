@@ -182,32 +182,39 @@ class ToneTest(unittest.TestCase):
 
 
 class MicrophoneRuleTest(unittest.TestCase):
-    def test_written_once_for_the_built_in_microphone(self):
-        def node(i, name):
-            return {"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
-                "node.name": name, "media.class": "Audio/Source"}}}
+    def test_kept_right_and_built_in_if_possible(self):
+        def nodes(*names):
+            return [{"id": i, "type": "PipeWire:Interface:Node", "info": {"props": {
+                "node.name": name, "media.class": "Audio/Source",
+                "priority.session": 1000 + i}}} for i, name in enumerate(names)]
+        buds, jack, mic, usb, usb2 = ("bluez_input.x", "alsa_input.pci-jack", "alsa_input.pci-mic",
+                                      "alsa_input.usb-a", "alsa_input.usb-b")
         with tempfile.TemporaryDirectory() as folder, mock.patch(
-                "deskring.audio.pipewire.dump", return_value=[]) as dump, mock.patch(
-                "deskring.audio.pipewire.version", return_value=(1, 6)):
-            self.assertEqual(pipewire.set_up_microphone(folder), "")
-            self.assertEqual(os.listdir(folder), [])  # try again next time
-            dump.return_value = [node(1, "bluez_input.x"), node(2, "alsa_input.pci")]
-            self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
+                "deskring.audio.pipewire.dump") as dump, mock.patch(
+                "deskring.audio.pipewire.version", return_value=(1, 6)) as version:
             path = os.path.join(folder, "wireplumber/wireplumber.conf.d/51-deskring.conf")
+
+            def written(*names):
+                dump.return_value = nodes(*names)
+                return pipewire.set_up_microphone(folder)
+            self.assertEqual((written(), written(buds)), ("", ""))
+            self.assertEqual(os.listdir(folder), [])  # try again next time
+            for there, new in (((buds, usb), usb), ((usb, usb2), ""), ((usb2,), usb2),
+                               ((jack, mic, usb2), mic), ((jack, mic), ""), ((jack,), jack),
+                               ((jack, mic), ""), ((), "")):
+                self.assertEqual(written(*there), new, there)
             with open(path) as f:
-                self.assertIn('target.object = "alsa_input.pci"', f.read())
-            self.assertEqual(pipewire.set_up_microphone(folder), "")
-            os.unlink(path)  # and the one that is chosen in the system, if there are several
-            dump.return_value += [node(3, "alsa_input.usb"), {
-                "id": 9, "type": "PipeWire:Interface:Metadata",
-                "props": {"metadata.name": "default"}, "metadata": [
-                    {"key": "default.audio.source", "value": {"name": "alsa_input.usb"}}]}]
-            self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.usb")
-            dump.return_value = dump.return_value[:2]
-            with mock.patch("deskring.audio.pipewire.version", return_value=(1, 0)):
-                self.assertEqual(pipewire.set_up_microphone(folder), "alsa_input.pci")
+                text = f.read()
+            self.assertIn(f'target.object = "{jack}"', text)
+            waits = ", node.dont-fallback = true, node.linger = true"
+            self.assertIn(waits, text)
+            with open(path, "w") as f:  # as version 0.1.8 wrote it
+                f.write(text.replace(waits, ""))
+            self.assertEqual((written(jack, mic), written(jack, mic)), (jack, ""))
+            version.return_value = 1, 0
+            self.assertEqual(written(buds, mic), mic)
             with open(os.path.join(folder, "wireplumber/bluetooth.lua.d/51-deskring.lua")) as f:
-                self.assertIn('["target.object"] = "alsa_input.pci"', f.read())
+                self.assertIn(f'["target.object"] = "{mic}"', f.read())
 
 
 class PasscodeTest(unittest.TestCase):

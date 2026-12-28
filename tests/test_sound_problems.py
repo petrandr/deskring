@@ -12,14 +12,15 @@ from deskring.audio.level import GOOD, LOUD, LOW  # noqa: E402
 from deskring.audio.pipewire import read  # noqa: E402
 from deskring.phone.tracker import Call  # noqa: E402
 
-PHONE = {"api.bluez5.profile": "headset-audio-gateway"}
-MIC, USB, BUDS = "alsa_input.a", "alsa_input.usb", "bluez_input.buds"
+PHONE = {"api.bluez5.profile": "headset-audio-gateway", "api.bluez5.address": "02:01"}
+MIC, USB, BUDS = "alsa_input.a", "alsa_input.usb-headset", "bluez_input.buds"
 
 
-def objects(chosen="", in_use=MIC, muted=(), volume=1.0, voice=True):
-    """muted: node ids. The microphones are 2, 3 and 4, our voice's stream is 6."""
+def objects(chosen="", in_use=MIC, muted=(), volume=1.0, voice=True, buds_on="hci1",
+            without=()):
+    """muted: node ids. without: names of microphones that are not there. The microphones are 2, 3 and 4, our voice's stream is 6."""
     nodes = {1: ("speaker", "Audio/Sink", {}), 2: (MIC, "Audio/Source", {}),
-             3: (USB, "Audio/Source", {}), 4: (BUDS, "Audio/Source", {})}
+             3: (USB, "Audio/Source", {}), 4: (BUDS, "Audio/Source", {"device.id": 11})}
     links = []
     if voice:
         nodes |= {5: ("voice", "Stream/Output/Audio", PHONE),
@@ -28,7 +29,11 @@ def objects(chosen="", in_use=MIC, muted=(), volume=1.0, voice=True):
     return [{"id": i, "type": "PipeWire:Interface:Node", "info": {
                 "params": {"Props": [{"mute": i in muted, "channelVolumes": [volume]}]},
                 "props": {"node.name": name, "media.class": media, **props}}}
-            for i, (name, media, props) in nodes.items()] + [
+            for i, (name, media, props) in nodes.items() if name not in without] + [
+        {"id": i, "type": "PipeWire:Interface:Device", "info": {"props": {
+            "api.bluez5.address": address, "api.bluez5.connection": "connected",
+            "api.bluez5.path": f"/org/bluez/{adapter}/dev_{i}"}}}
+        for i, address, adapter in ((10, "02:01", "hci0"), (11, "02:02", buds_on))] + [
         {"id": 100 + i, "type": "PipeWire:Interface:Link", "info": {
             "output-node-id": a, "input-node-id": b}} for i, (a, b) in enumerate(links)] + [
         {"id": 200, "type": "PipeWire:Interface:Metadata",
@@ -68,12 +73,37 @@ class SoundProblemsTest(unittest.TestCase):
         for chosen in (BUDS, "alsa_input.gone", ""):
             self.assertEqual(read(objects(chosen)).system_microphone, "")
             self.follow(objects(chosen))
-            self.assertEqual(self.app.routed, {})  # WirePlumber's rule gave it a wired one
+            self.assertEqual(self.app.routed, {6: MIC})  # the computer's own
+
+    def test_the_microphone_that_calls_start_with_was_unplugged(self):
+        self.app.config["microphone"] = USB
+        self.follow(objects(USB, without=[USB]))
+        self.assertEqual(self.app.routed, {6: MIC})
+        self.app.routed.clear()
+        self.app.config["microphone"] = ""
+        self.follow(objects(BUDS, in_use=USB, without=[MIC]))
+        self.assertEqual(self.app.routed, {6: USB})
+        self.app.routed.clear()
+        self.follow(objects(BUDS, in_use=BUDS, without=[MIC, USB], buds_on="hci0"))
+        self.assertEqual(self.app.routed, {})  # rather no microphone than no sound
 
     def test_the_call_windows_choice_comes_first(self):
         self.app.config["microphone"] = BUDS
         self.follow(objects(USB))
         self.assertEqual(self.app.routed, {6: BUDS})
+
+    def test_no_bluetooth_microphone_on_the_phones_chip(self):
+        self.app._cannot_speak = App._cannot_speak.__get__(self.app)
+        self.app.config["microphone"] = BUDS  # from an older version
+        self.follow(objects(BUDS, buds_on="hci0"))
+        self.assertEqual(self.app.routed, {6: MIC})
+        self.app._save.assert_called_once_with("microphone", "")
+        self.assertIn("shares a Bluetooth chip", self.app.tell.call_args[0][0])
+        self.app._save.reset_mock()
+        for buds_on, saved in (("hci0", False), ("hci1", True)):
+            with mock.patch("deskring.audio.pipewire.dump", lambda: objects(buds_on=buds_on)):
+                App.choose_device(self.app, "microphone", BUDS)
+            self.assertEqual(self.app._save.called, saved)
 
     def test_muted_in_the_system(self):
         self.assertEqual(self.follow(objects()), "")

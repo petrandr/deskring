@@ -76,8 +76,9 @@ class DevicePicker(Gtk.MenuButton):
                                       margin_top=6, margin_bottom=6, css_classes=["heading"]))
         system = next((plain_name(d) for d in devices if d.name == used), "")
         for name, label, note in [("", "As in the sound settings", "" if wanted else system)] + [
-                (d.name, plain_name(d), "If the call breaks up, choose another"
-                 if d.bluetooth else "") for d in devices]:
+                (d.name, plain_name(d), "" if not d.bluetooth else
+                 "If the call breaks up, choose another" if self.kind == "speaker" else
+                 "Needs another Bluetooth chip than the phone's") for d in devices]:
             row = Gtk.Box(spacing=12)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
             text.append(Gtk.Label(label=label, xalign=0))

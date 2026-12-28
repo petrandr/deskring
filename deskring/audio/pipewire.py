@@ -11,12 +11,18 @@ import sys
 
 from .echo import CLEANED, MICROPHONE, SPEAKER
 
+# The last two: while that microphone is missing the call has none, instead of the system's
+# choice, until the app gives it another. That choice can be Bluetooth headphones, which then
+# change to their own voice link and lose the sound for seconds. Without "linger" WirePlumber
+# removes the stream.
 MICROPHONE_RULE = """monitor.bluez.rules = [
   {
     matches = [
       { api.bluez5.profile = "headset-audio-gateway", factory.name = "api.bluez5.sco.sink" }
     ]
-    actions = { update-props = { target.object = %s } }
+    actions = {
+      update-props = { target.object = %s, node.dont-fallback = true, node.linger = true }
+    }
   }
 ]
 """
@@ -64,6 +70,7 @@ class Audio:
     echo: dict = field(default_factory=dict)  # the echo canceller's nodes, name -> id
     default_microphone: str = ""  # what WirePlumber's rule gives calls
     system_microphone: str = ""   # the one chosen in the system, unless it is a Bluetooth one
+    own_microphone: str = ""      # the computer's built-in one, or else a wired one
     muted: list = field(default_factory=list)  # what keeps our voice from the call
     turned_down: bool = False     # the same, but by a volume of zero
     speaker_name: str = ""        # the one in use
@@ -98,6 +105,20 @@ def _chosen(objects, key):
                         isinstance(entry.get("value"), dict):
                     return entry["value"].get("name", "")
     return ""
+
+
+def _pluggable(name):
+    return ".usb-" in name
+
+
+def _own_microphone(nodes):
+    """The built-in one that the system prefers, or else a USB one, but no Bluetooth one."""
+    found = [p for p in nodes.values() if p.get("media.class") == "Audio/Source"
+             and p.get("node.name", CLEANED) != CLEANED
+             and not p["node.name"].startswith("bluez_")]
+    return min(found, default={"node.name": ""}, key=lambda p: (
+        _pluggable(p["node.name"]), -int(p.get("priority.session") or 0),
+        p["node.name"]))["node.name"]
 
 
 def read(objects):
@@ -140,6 +161,7 @@ def read(objects):
         next((str(nodes[i]["target.object"]) for i in into
               if nodes[i].get("target.object")), ""),
         next((d.name for d in found if d.name == chosen and not d.bluetooth), ""),
+        _own_microphone(nodes),
         [i for i, _percent, muted in volumes if muted],
         any(percent == 0 for _i, percent, _muted in volumes),
         nodes[speakers[0]].get("node.name", "") if speakers else "",
@@ -219,24 +241,34 @@ def change_links(add, remove):
 
 def set_up_microphone(config_dir):
     """Has calls begin with a microphone of this computer, from the next login on. Returns its
-    name if this was just set up, or "" if it already was or there is no such microphone.
+    name if that was set up or corrected now, or "" if it is right or there is no microphone.
     During the call the app moves it to the one that is chosen in the system.
 
     Taking the microphone of a Bluetooth headset would need a second voice link next to
     the phone's, which one adapter may not carry: on Intel's 8087:0a2b both went silent
-    ("corrupted SCO packet" in the kernel log)."""
+    ("corrupted SCO packet" in the kernel log), and on 8087:0033 the headset did."""
     file, rule = ("wireplumber.conf.d/51-deskring.conf", MICROPHONE_RULE) \
         if version() >= (1, 4) else ("bluetooth.lua.d/51-deskring.lua", OLD_MICROPHONE_RULE)
     path = os.path.join(config_dir, "wireplumber", file)
-    if os.path.exists(path):
-        return ""
+    try:
+        with open(path) as f:
+            before = f.read()
+    except OSError:
+        before = ""
     audio = read(dump())
-    name = audio.system_microphone or next(
-        (d.name for d in audio.microphones if not d.bluetooth), "")
-    if name:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(rule % json.dumps(name))
+    name = audio.own_microphone
+    if not name:
+        return ""
+    for d in audio.microphones:  # the one it has, unless that can be unplugged and this cannot
+        if json.dumps(d.name) in before and not d.bluetooth and (
+                _pluggable(name) or not _pluggable(d.name)):
+            name = d.name
+    text = rule % json.dumps(name)
+    if text == before:
+        return ""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
     return name
 
 

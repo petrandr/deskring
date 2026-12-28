@@ -13,9 +13,12 @@ remembered on each computer. The buttons name what is in use:
 - **Your phone** means that the phone has kept the sound.
 - **As in the sound settings** is the speaker and the microphone chosen in the system.
 
-A Bluetooth microphone is left out, as it often breaks up the call; one of the computer's own is
-used then. On first start, Deskring sets that one up for WirePlumber too, for the first moment of
-a call.
+The microphone of Bluetooth headphones cannot be used for calls while they share a Bluetooth chip
+with the phone: the sound of the call is lost. One of the computer's own is used then, and you can
+still listen in the headphones. A second Bluetooth adapter for the headphones may help.
+
+Deskring also sets up the microphone that calls start with, preferably the built-in one. When that
+changes, it asks you to log out and back in once.
 
 ## How you sound
 

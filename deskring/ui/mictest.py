@@ -6,7 +6,7 @@ import wave
 
 from gi.repository import Adw, GLib, Gtk
 
-from ..audio import pipewire
+from ..audio import headphones, pipewire
 from ..audio.echo import CLEANED
 from ..audio.level import (BOOST, FULL, GOOD, LOUD, LOW, NOTHING, Listener, boost_for,
                            decibels, judge, less, lower, loudness)
@@ -63,18 +63,18 @@ class MicrophoneTest(Adw.Dialog):
         self._end()
         if self.app.telephony.calls:
             return self._page("Not during a call", "Try again after it.")
-        audio = pipewire.read(pipewire.dump())
-        self.name = self.app.config["microphone"]
-        if self.name not in [d.name for d in audio.microphones]:
-            self.name = audio.system_microphone or next(
-                (d.name for d in audio.microphones if not d.bluetooth), "")
+        objects = pipewire.dump()
+        audio = pipewire.read(objects)
+        self.name = headphones.call_microphone(
+            objects, audio, self.app.config["microphone"], self.app.phone_address)
         if not self.name:
             return self._page("No microphone found", "Connect one and try again.",
                               ("Try again", self.start))
         self.label = "Microphone: " + next(
             plain_name(d) for d in audio.microphones if d.name == self.name)
         self._cleaning = bool(self.app.config["echo-cancel"] and audio.system_speaker and
-                              self.app.echo.ensure(self.name, audio.system_speaker))
+                              self.app.echo.ensure(self.name, audio.system_speaker,
+                                                   pipewire.version() >= (1, 4)))
         self._boost = self.app.config["boost"].get(self.name, 0)
         self._steps, self._raw, self._heard = 0, array.array("h"), array.array("h")
         self._page("Get ready…", self.label)

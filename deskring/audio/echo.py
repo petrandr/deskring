@@ -39,12 +39,14 @@ context.modules = [
 """
 
 
-def config(microphone, speaker):
-    """The devices are only where it starts; pipewire.route moves it like any stream."""
-    def stream(name, target):
-        props = {"node.name": name, "node.description": "Deskring echo cancellation"}
+def config(microphone, speaker, wait=True):
+    """The devices are only where it starts; pipewire.route moves it like any stream.
+    wait: if the microphone is unplugged, take no other until then, see MICROPHONE_RULE."""
+    def stream(name, target, **more):
+        props = {"node.name": name, "node.description": "Deskring echo cancellation", **more}
         return json.dumps(props | ({"target.object": target} if target else {}))
-    return CONFIG % (stream(MICROPHONE, microphone), stream(SPEAKER, speaker), json.dumps({
+    return CONFIG % (stream(MICROPHONE, microphone, **(
+        {"node.dont-fallback": True, "node.linger": True} if wait and microphone else {})), stream(SPEAKER, speaker), json.dumps({
         "node.name": CLEANED, "node.description": "Deskring echo cancellation",
         "media.class": "Audio/Source", "priority.session": 0, "priority.driver": 0}))
 
@@ -56,7 +58,7 @@ class EchoCanceller:
         self._process = None
         self._tries = 0
 
-    def ensure(self, microphone, speaker):
+    def ensure(self, microphone, speaker, wait=True):
         """Starts it unless it runs, and returns whether it does. After a few failures in
         one call it stays off."""
         if self._process and self._process.poll() is None:
@@ -68,7 +70,7 @@ class EchoCanceller:
         try:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
             with open(path, "w") as f:
-                f.write(config(microphone, speaker))
+                f.write(config(microphone, speaker, wait))
             # setpriv: it must not outlive the app.
             self._process = subprocess.Popen(
                 ["setpriv", "--pdeathsig", "TERM", "pipewire", "-c", path],

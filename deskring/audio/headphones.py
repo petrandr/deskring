@@ -47,13 +47,14 @@ def _place(devices, address):
     return ""
 
 
-def connected(objects, phone, chip=chip_id):
-    """{speaker's node name: Headphones} for the Bluetooth ones. phone: its address."""
+def connected(objects, phone, chip=chip_id, kind="Audio/Sink"):
+    """{speaker's node name: Headphones} for the Bluetooth ones. phone: its address. kind:
+    "Audio/Source" for their microphones."""
     devices = _props(objects, "Device")
     phone_at = _place(devices, phone)
     found = {}
     for p in _props(objects, "Node").values():
-        if p.get("media.class") != "Audio/Sink" or \
+        if p.get("media.class") != kind or \
                 not p.get("node.name", "").startswith("bluez_"):
             continue
         address = p.get("api.bluez5.address") or devices.get(
@@ -66,12 +67,33 @@ def connected(objects, phone, chip=chip_id):
     return found
 
 
+def _phone(objects):
+    """The address of the phone whose call is on this computer, or ""."""
+    return next((p.get("api.bluez5.address", "") for p in _props(objects, "Node").values()
+                 if p.get("media.class") in ("Stream/Output/Audio", "Stream/Input/Audio")
+                 and p.get("api.bluez5.profile") == "headset-audio-gateway"), "")
+
+
 def in_call(objects, speaker, chip=chip_id):
     """The Headphones the call is heard in, or None."""
-    phone = next((p.get("api.bluez5.address", "") for p in _props(objects, "Node").values()
-                  if p.get("media.class") == "Stream/Output/Audio"
-                  and p.get("api.bluez5.profile") == "headset-audio-gateway"), "")
-    return connected(objects, phone, chip).get(speaker)
+    return connected(objects, _phone(objects), chip).get(speaker)
+
+
+def can_speak(objects, microphone, phone=""):
+    """Whether a Bluetooth microphone can be used for calls, or None if that is not known:
+    only on another chip than the phone. Two voice links on one were silent on every chip that was tried, and headphones
+    that change to theirs lose the sound of the call too."""
+    found = connected(objects, phone or _phone(objects), kind="Audio/Source").get(microphone)
+    return None if not found or found.shared is None else not found.shared
+
+
+def call_microphone(objects, audio, chosen, phone=""):
+    """The one to use for a call: the chosen one if it is there and can be used, or else the
+    system's choice, or else the computer's own. "" if there is none."""
+    names = [d.name for d in audio.microphones
+             if not d.bluetooth or can_speak(objects, d.name, phone)]
+    return next((name for name in (chosen, audio.system_microphone, audio.own_microphone,
+                                   *names) if name and name in names), "")
 
 
 def wired_speaker(speakers):

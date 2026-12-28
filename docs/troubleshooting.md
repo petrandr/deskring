@@ -26,6 +26,8 @@ If that is not it, save a [problem report](#save-a-problem-report).
 
 ## A call sounds bad
 
+- **The ringing and first words are missing in Bluetooth headphones:** update Deskring, start it, and
+  log out and back in once when it asks.
 - **It breaks up in Bluetooth headphones:** see [Bluetooth headphones](sound.md#bluetooth-headphones).
 - **Others hear you badly:** see [How you sound](sound.md#how-you-sound), and test your microphone
   there.

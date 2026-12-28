@@ -9,6 +9,16 @@ What changed in each version of Deskring, newest first. Each release on GitHub h
 - **After upgrading from Ubuntu 24.04 to 26.04,** the phone could stay on "not connected": oFono, left
   from 24.04, takes its calls. Deskring now says so and how to remove it, instead of sending you to
   the phone's settings.
+- **The start of calls was missing in Bluetooth headphones** if the microphone that Deskring had set
+  up was no longer there, such as a USB one that was unplugged. Deskring now corrects it, prefers
+  the built-in one, and no longer lets calls start on the headphones' microphone. After this
+  update it may ask you to log out and back in once.
+
+### Changed
+
+- **The microphone of Bluetooth headphones** can no longer be chosen for calls when they share a
+  Bluetooth chip with the phone, as the sound of the call was lost. Deskring says so and uses the
+  computer's microphone; listening in the headphones works as before.
 
 ## 0.1.8 - 2026-12-28
 
